@@ -1,0 +1,121 @@
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../Text';
+import { groupIN, parseAmount, timeLabel } from '../../lib/format';
+import { useSubmit } from '../../lib/useSubmit';
+import { useAuth } from '../../store/auth';
+import { halfLabel, PRODUCTS, productById, REJECT_REASONS } from '../../store/catalog';
+import { producers, stockOf } from '../../store/selectors';
+import { halfOf, StockKind, useNow, useStore } from '../../store/store';
+import { ProductId, RejectReason } from '../../store/types';
+import { colors, radius, type } from '../../theme/tokens';
+import { ChoiceRow, SelectField, TextField } from '../Fields';
+import { Button, ErrorNote, Label } from '../ui';
+import { ProductionUse } from '../ProductionUse';
+import { prodUseOps, UsePlan } from '../../store/recipes';
+import { bumpMaterials, todayISO } from '../../store/materials';
+
+const MODES: { id: StockKind; label: string; perm: 'production' | 'stockAdd' }[] = [
+  { id: 'production', label: 'उत्पादन · Production', perm: 'production' },
+  { id: 'stock-add', label: 'स्टॉक जोड़ें · Add stock', perm: 'stockAdd' },
+  { id: 'rejection', label: 'रिजेक्ट · Reject', perm: 'production' },
+];
+
+/** Production, add stock, or reject. Stock can never be edited down any other way. */
+export function ProductionSheet({ onDone, mode, productId: fixed }: { onDone: () => void; mode?: StockKind; productId?: ProductId }) {
+  const { data, addStock, data: { meta } } = useStore();
+  const { can, member } = useAuth();
+  const now = useNow();
+  const allowed = MODES.filter((m) => (m.id === 'rejection' ? can('production') || can('stockAdd') : can(m.perm)));
+  const [kind, setKind] = useState<StockKind>(mode && allowed.some((m) => m.id === mode) ? mode : (allowed[0]?.id ?? 'production'));
+  const [productId, setProductId] = useState<ProductId>(fixed ?? PRODUCTS[0]?.id ?? '');
+  const [qty, setQty] = useState('');
+  const [reason, setReason] = useState<RejectReason>('breakage');
+  const [forUid, setForUid] = useState(member?.id ?? '');
+  const [note, setNote] = useState('');
+  const [plan, setPlan] = useState<UsePlan | null>(null);
+  const [error, setError] = useState('');
+  const submit = useSubmit();
+
+  const amount = Math.round(parseAmount(qty));
+  const onHand = stockOf(data, productId);
+  const half = halfOf(now, meta?.halfCutoffHour);
+  const people = producers(data);
+
+  if (!allowed.length)
+    return <Text style={type.body}>आपको स्टॉक बदलने की अनुमति नहीं · You can’t change stock</Text>;
+
+  const save = async () => {
+    if (amount <= 0) return setError('मात्रा लिखें · Enter a quantity');
+    if (kind === 'rejection' && amount > onHand)
+      return setError(`स्टॉक में सिर्फ़ ${groupIN(onHand)} हैं · Only ${groupIN(onHand)} in stock`);
+    const p = kind === 'production' ? plan : null;
+    const product = productById(productId);
+    const extra = p ? (mid: string, s: Record<string, unknown>) => prodUseOps(s, mid, { id: productId, name: `${product.nameHi} · ${product.nameEn}` }, amount, p) : undefined;
+    if (await submit.run(() => addStock({ productId, qty: amount, kind, reason, forUid: kind === 'production' ? forUid : undefined, note, extra }))) {
+      if (p) bumpMaterials();
+      onDone();
+    }
+  };
+
+  return (
+    <>
+      {allowed.length > 1 ? <ChoiceRow value={kind} onChange={setKind} options={allowed.map((m) => ({ id: m.id, label: m.label }))} /> : null}
+      {fixed ? (
+        <Text style={type.bodySemi}>{`${productById(fixed).nameHi} · ${productById(fixed).nameEn}`}</Text>
+      ) : (
+        <SelectField
+          label="उत्पाद · Product"
+          value={productId}
+          onChange={(v) => setProductId(v as ProductId)}
+          options={PRODUCTS.map((p) => ({ value: p.id, label: `${p.nameHi} · ${p.nameEn}` }))}
+        />
+      )}
+      <TextField
+        label="मात्रा · Quantity"
+        value={qty}
+        onChangeText={(t) => {
+          setQty(t);
+          setError('');
+        }}
+        numeric
+        error={error}
+        placeholder="5000"
+      />
+      <Text style={type.small}>{`अभी स्टॉक · On hand: ${groupIN(onHand)}`}</Text>
+      {kind === 'rejection' ? (
+        <ChoiceRow label="कारण · Reason" value={reason} onChange={setReason} options={REJECT_REASONS} />
+      ) : null}
+      {kind === 'production' ? (
+        <View style={styles.auto}>
+          <View style={styles.row}>
+            <Label>समय · Time</Label>
+            <Text style={type.bodySemi}>{timeLabel(now)}</Text>
+          </View>
+          <View style={styles.row}>
+            <Label>अपने आप · Auto</Label>
+            <Text style={type.bodySemi}>{halfLabel(half)}</Text>
+          </View>
+        </View>
+      ) : null}
+      {kind === 'production' && can('enterForOthers') && people.length > 1 ? (
+        <SelectField
+          label="किसने बनाया · Produced by"
+          value={forUid}
+          onChange={setForUid}
+          options={people.map((p) => ({ value: p.id, label: p.id === member?.id ? `${p.name} (आप)` : p.name }))}
+        />
+      ) : null}
+      {kind === 'production' ? <ProductionUse productId={productId} qty={amount} onPlan={setPlan} /> : null}
+      <Text style={type.small}>{`दर्ज करने वाले · Entered by: ${member?.name ?? ''}`}</Text>
+      <TextField label="टिप्पणी · Note (optional)" value={note} onChangeText={setNote} />
+      <ErrorNote message={submit.error} />
+      <Button hi="सेव करें" en="Save" onPress={save} disabled={submit.busy} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  auto: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 12, gap: 6 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+});

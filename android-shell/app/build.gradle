@@ -1,0 +1,38 @@
+// "VPP Lite": opens https://vpp-stock.web.app full screen in Chrome (Trusted Web
+// Activity). Nothing else is inside: no data, no secrets. Caching and offline use come from the
+// website itself (its service worker keeps the app files, Firestore keeps the data in the browser).
+plugins {
+    id 'com.android.application'
+}
+
+def buildNumber = (System.getenv('BUILD_NUMBER') ?: '1') as int
+
+android {
+    namespace 'com.virendraplastic.stock.lite'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.virendraplastic.stock.lite'
+        minSdk 21
+        targetSdk 34
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // CI signs again with the release key when the repo has it (see deploy.yml)
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

@@ -1,0 +1,232 @@
+/** Built-in ids: mug-1l-<colour>, cap-96-<colour>. Products the admin adds get their own ids. */
+export type ProductId = string;
+
+export type ProductCategory = 'mug' | 'cap' | 'other';
+
+export type RateUnit = 'per1000' | 'perPiece';
+
+export interface Product {
+  id: ProductId;
+  nameHi: string;
+  nameEn: string;
+  /** short details shown under the name (size, colour…) */
+  note: string;
+  unit: string;
+  category?: ProductCategory;
+  /** colour id from COLOURS (catalog.ts); each colour is its own product with its own stock */
+  colour?: string;
+  /** stack icon height (courses drawn) */
+  courses: number;
+  /** below this on-hand count the product is flagged "Low" */
+  lowStockAt: number;
+  rateUnit: RateUnit;
+  /** suggested rate pre-filled in the sale form (0 = none) */
+  defaultRate: number;
+  /** icon shown when there is no photo (Phosphor name) */
+  icon?: string;
+  /** productPhotos/{photoId}: small JPEG added by the admin */
+  photoId?: string;
+  /** hidden products keep their history but leave lists and pickers */
+  hidden?: boolean;
+}
+
+export type Via =
+  | { channel: 'app'; label: string }
+  | { channel: 'whatsapp'; label: string }
+  | { channel: 'sheet'; label: string };
+
+/** Stock only goes up by production/stock-add/opening and down by sale/rejection (breakage = old name). */
+export type MovementType = 'opening' | 'production' | 'stock-add' | 'sale' | 'rejection' | 'breakage';
+export type Half = 1 | 2;
+export type RejectReason = 'breakage' | 'quality' | 'other';
+
+/** Who did it: byUid typed it in; forUid is who actually produced (when entered on someone's behalf). */
+export interface Stamp {
+  at: string; // ISO, client clock
+  byUid: string;
+  byName: string;
+  via: Via;
+}
+
+export interface Movement extends Stamp {
+  id: string;
+  productId: ProductId;
+  type: MovementType;
+  qty: number; // always positive; sign comes from `type`
+  half?: Half;
+  forUid?: string;
+  forName?: string;
+  reason?: RejectReason;
+  note?: string;
+  refId?: string; // sale id for sale movements
+}
+
+export type Vehicle = 'tempo' | 'truck' | 'self';
+/** pending = nothing delivered yet, partial = some loads gone, delivered = full order delivered ('transit' = v1). */
+export type SaleStatus = 'pending' | 'partial' | 'delivered' | 'transit';
+
+export interface Sale extends Stamp {
+  id: string;
+  customerId: string;
+  customer: string;
+  productId: ProductId;
+  qty: number; // ordered
+  rate: number;
+  goodsTotal?: number; // qty × rate (v2)
+  deliveryFee?: number; // v2
+  total: number; // goods + delivery fee
+  received: number; // paid at the time of sale
+  deliveredQty?: number; // v2; missing on v1 sales = fully delivered at sale time
+  vehicle: Vehicle;
+  trips: number;
+  status: SaleStatus;
+  driverId?: string;
+  driver?: string;
+  challanNo?: string;
+}
+
+/** One load sent against an order. */
+export interface Delivery extends Stamp {
+  id: string;
+  saleId: string;
+  customerId: string;
+  customer: string;
+  productId: ProductId;
+  qty: number;
+  vehicle: Vehicle;
+  trips: number;
+  driverId?: string;
+  driver?: string;
+  driverPhone?: string;
+}
+
+export interface Driver {
+  id: string;
+  name: string;
+  phone: string;
+  vehicleNo?: string;
+  active: boolean;
+}
+
+export type PayMode = 'cash' | 'upi' | 'bank';
+
+export interface Payment extends Stamp {
+  id: string;
+  customerId: string;
+  customer: string;
+  amount: number;
+  mode: PayMode;
+  saleId?: string;
+}
+
+export type ExpenseCategory = 'diesel' | 'electricity' | 'labour' | 'repair' | 'other';
+
+export interface Expense extends Stamp {
+  id: string;
+  category: ExpenseCategory;
+  note?: string;
+  amount: number;
+  paidBy: string; // partner id
+}
+
+export interface Repayment extends Stamp {
+  id: string;
+  partnerId: string;
+  amount: number;
+}
+
+export interface Partner {
+  id: string;
+  nameHi: string;
+  roleHi: string;
+  roleEn: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  nameLower?: string;
+  phone?: string;
+  address?: string; // one short line, max 50 characters
+  sold: number;
+  paid: number;
+  due?: number; // sold − paid, kept as a counter so the biggest dues can be queried
+  lastAt?: string;
+}
+
+export interface PriceList {
+  /** rate per 1,000 for per1000 products, per piece otherwise */
+  prices: Partial<Record<ProductId, number>>;
+  deliveryFee?: number; // default fee per load
+}
+
+// ---- people & permissions ----
+export type PermKey =
+  | 'production' | 'stockAdd' | 'sales' | 'payments' | 'expenses' | 'seeMoney' | 'enterForOthers' | 'settle' | 'setPrices'
+  // raw material purchases & use
+  | 'materials';
+export type Perms = Partial<Record<PermKey, boolean>>;
+export type GroupId = 'owner' | 'manager' | 'sales' | 'worker' | 'viewer' | 'custom';
+export type MemberStatus = 'pending' | 'active' | 'disabled';
+
+export interface Member {
+  id: string; // = auth uid
+  name: string;
+  username?: string;
+  email?: string;
+  role: 'admin' | 'member';
+  group: GroupId;
+  perms: Perms;
+  status: MemberStatus;
+  photo?: string; // small jpeg data URL
+  provider: 'google' | 'pin';
+  createdAt?: string;
+}
+
+/** Private details, readable only by the person and admins. */
+export interface Profile {
+  id: string;
+  phone?: string;
+  address?: string;
+  dob?: string;
+  emergency?: string;
+  notes?: string;
+}
+
+export interface AppMeta {
+  schemaVersion: number;
+  firmName: string;
+  /** Entries before this day (YYYY-MM-DD) are ignored everywhere. */
+  dataStartDate: string;
+  halfCutoffHour: number;
+}
+
+export interface Totals {
+  stock: Partial<Record<ProductId, number>>;
+  partners: Record<string, { spent?: number; returned?: number }>;
+  since?: string;
+}
+
+export interface AppData {
+  meta: AppMeta | null;
+  /** meta/catalog (null = not in the database yet → built-in list) */
+  catalog: Product[] | null;
+  /** changes when an admin resets data; phones then drop their saved lists */
+  resetAt?: string;
+  totals: Totals;
+  prices: PriceList;
+  /** all-time sales and payments (since the data start date) */
+  money: { sold: number; paid: number };
+  members: Member[];
+  partners: Partner[];
+  drivers: Driver[];
+  /** top 10 customers with dues (never the whole list) */
+  customers: Customer[];
+  /** recent entries only (see store window) */
+  movements: Movement[];
+  sales: Sale[];
+  deliveries: Delivery[];
+  payments: Payment[];
+  expenses: Expense[];
+  repayments: Repayment[];
+}

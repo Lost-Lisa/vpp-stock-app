@@ -1,0 +1,303 @@
+rules_version = '2';
+// VPP (Virendra Plastic Products) – who may read/write what.
+// Entries are immutable; only a sale's delivery status can change. Only an admin can delete, and
+// only through Reset (the app backs up every live document first under backups/).
+// test/env/... is the admin's practice copy of the business data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function userDoc(id) { return /databases/$(database)/documents/users/$(id); }
+    function metaDoc(id) { return /databases/$(database)/documents/meta/$(id); }
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function hasMe() { return signedIn() && exists(userDoc(uid())); }
+    function me() { return get(userDoc(uid())).data; }
+    function active() { return hasMe() && me().status == 'active'; }
+    function admin() { return active() && me().role == 'admin'; }
+    function can(p) { return active() && (me().role == 'admin' || me().perms.get(p, false) == true); }
+    function seeSales() { return can('seeMoney') || can('sales') || can('payments'); }
+    function seeExpenses() { return can('seeMoney') || can('expenses') || can('settle'); }
+    function stockWriter() { return can('production') || can('stockAdd') || can('sales'); }
+    function moneyWriter() { return can('sales') || can('payments') || can('expenses'); }
+    function d() { return request.resource.data; }
+    function changed() { return d().diff(resource.data).affectedKeys(); }
+    function setupRunning() {
+      return signedIn() && !exists(metaDoc('app')) && existsAfter(metaDoc('app'))
+        && getAfter(userDoc(uid())).data.role == 'admin';
+    }
+    // every entry carries who wrote it and the server time
+    function stamped() {
+      return d().byUid == uid() && d().createdAt == request.time
+        && d().at is string && d().via.channel in ['app', 'whatsapp', 'sheet'];
+    }
+    function posInt(x) { return x is int && x > 0 && x <= 100000000; }
+    function amount(x) { return (x is int || x is float) && x >= 0 && x <= 1000000000; }
+
+    match /meta/app {
+      allow read: if signedIn();
+      allow create: if signedIn() && setupRunning();
+      allow update: if admin();
+    }
+    match /meta/stock {
+      allow read: if active();
+      allow create: if setupRunning() || admin();
+      allow update: if admin()
+        || ((can('production') || can('stockAdd') || can('sales')) && changed().hasOnly(['stock']));
+    }
+    match /meta/partnerTotals {
+      allow read: if seeExpenses();
+      allow create: if setupRunning() || admin();
+      allow update: if admin() || ((can('expenses') || can('settle')) && changed().hasOnly(['partners']));
+    }
+    match /meta/money {
+      allow read: if seeSales();
+      allow create: if setupRunning() || admin();
+      allow update: if admin() || ((can('sales') || can('payments')) && changed().hasOnly(['sold', 'paid']));
+    }
+    match /meta/prices {
+      allow read: if active();
+      allow create: if setupRunning() || admin();
+      allow update: if admin() || (can('setPrices') && d().keys().hasOnly(['prices', 'deliveryFee']));
+    }
+
+    // product list (admin edits it); photos are separate, write-once, shared by live and test
+    match /meta/catalog {
+      allow read: if active();
+      allow create: if setupRunning() || admin();
+      allow update: if admin() && d().products is list && d().products.size() <= 80;
+    }
+    match /productPhotos/{id} {
+      allow read: if active();
+      allow create: if admin() && d().data is string && d().data.size() <= 400000;
+      allow update, delete: if false;
+    }
+
+    // live-data reset backups (admin only, write-once)
+    match /backups/{bid} {
+      allow read, create: if admin();
+      allow update, delete: if false;
+      match /{col}/{id} {
+        allow read, create: if admin();
+        allow update, delete: if false;
+      }
+    }
+
+    // test copy of the business data: admin only
+    match /test/env/{col}/{id} {
+      allow read, write: if admin();
+    }
+
+    // per-day / per-month totals for charts (counters only)
+    match /stockDays/{id} {
+      allow read: if active();
+      allow create, update: if (admin() || stockWriter()) && d().keys().hasOnly(['day', 'produced', 'added', 'sold', 'rejected']);
+      allow delete: if admin();
+    }
+    match /stockMonths/{id} {
+      allow read: if active();
+      allow create, update: if (admin() || stockWriter()) && d().keys().hasOnly(['day', 'produced', 'added', 'sold', 'rejected']);
+      allow delete: if admin();
+    }
+    match /moneyDays/{id} {
+      allow read: if seeSales() || seeExpenses();
+      allow create, update: if (admin() || moneyWriter()) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
+      allow delete: if admin();
+    }
+    match /moneyMonths/{id} {
+      allow read: if seeSales() || seeExpenses();
+      allow create, update: if (admin() || moneyWriter()) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
+      allow delete: if admin();
+    }
+
+    // firm settings: the town used for the weather on Home (admin sets it; everyone signed in reads)
+    match /settings/weather {
+      allow read: if active();
+      allow create, update: if admin()
+        && d().keys().hasOnly(['place', 'pinLat', 'pinLon'])
+        && (!('place' in d()) || (d().place is string && d().place.size() <= 60))
+        && (!('pinLat' in d()) || d().pinLat == null || (d().pinLat is number && d().pinLat >= -90 && d().pinLat <= 90))
+        && (!('pinLon' in d()) || d().pinLon == null || (d().pinLon is number && d().pinLon >= -180 && d().pinLon <= 180));
+      allow delete: if false;
+    }
+    // visit counter: anyone may read the number; only the countVisit function writes it
+    match /stats/visits {
+      allow read: if true;
+      allow write: if false;
+    }
+    // public product showcase (sign-in page → "View our products"): anyone reads, admin edits
+    match /public/showcase {
+      allow read: if true;
+      allow create, update: if admin()
+        && d().keys().hasOnly(['about', 'phone', 'address', 'certs', 'products', 'updatedAt'])
+        && (!('about' in d()) || (d().about is string && d().about.size() <= 600))
+        && (!('phone' in d()) || (d().phone is string && d().phone.size() <= 20))
+        && (!('address' in d()) || (d().address is string && d().address.size() <= 160))
+        && (!('certs' in d()) || (d().certs is list && d().certs.size() <= 12))
+        && (!('products' in d()) || (d().products is list && d().products.size() <= 40));
+      allow delete: if false;
+    }
+    // ---- raw material: purchases (ordered → delivered), use, stock counters ----
+    function posNum(x) { return (x is int || x is float) && x > 0 && x <= 100000000; }
+    function short(x, n) { return x is string && x.size() <= n; }
+    // Production may only take material OUT, and only in the same save as a new production entry
+    // (lastUse = that entry's id, which must not have existed before this save).
+    function oldStock(k) { return resource == null ? 0 : resource.data.get('stock', {}).get(k, 0); }
+    function notUp(ks, i) { return ks.size() <= i || d().get('stock', {}).get(ks[i], 0) <= oldStock(ks[i]); }
+    // every stock line (at most 40) is the same or lower after this write: nothing is added
+    function prodTakesStock() {
+      let ks = d().get('stock', {}).keys();
+      return can('production') && d().lastUse is string
+        && existsAfter(/databases/$(database)/documents/prodUse/$(d().lastUse))
+        && !exists(/databases/$(database)/documents/prodUse/$(d().lastUse))
+        && ks.size() <= 40
+        && notUp(ks, 0) && notUp(ks, 1) && notUp(ks, 2) && notUp(ks, 3) && notUp(ks, 4) && notUp(ks, 5)
+        && notUp(ks, 6) && notUp(ks, 7) && notUp(ks, 8) && notUp(ks, 9) && notUp(ks, 10) && notUp(ks, 11)
+        && notUp(ks, 12) && notUp(ks, 13) && notUp(ks, 14) && notUp(ks, 15) && notUp(ks, 16) && notUp(ks, 17)
+        && notUp(ks, 18) && notUp(ks, 19) && notUp(ks, 20) && notUp(ks, 21) && notUp(ks, 22) && notUp(ks, 23)
+        && notUp(ks, 24) && notUp(ks, 25) && notUp(ks, 26) && notUp(ks, 27) && notUp(ks, 28) && notUp(ks, 29)
+        && notUp(ks, 30) && notUp(ks, 31) && notUp(ks, 32) && notUp(ks, 33) && notUp(ks, 34) && notUp(ks, 35)
+        && notUp(ks, 36) && notUp(ks, 37) && notUp(ks, 38) && notUp(ks, 39);
+    }
+    match /meta/materialStock {
+      allow read: if active();
+      allow create, update: if d().keys().hasOnly(['stock', 'lastUse']) && (can('materials') || prodTakesStock());
+    }
+    // materials the admin added besides the built-in list
+    match /meta/materials {
+      allow read: if active();
+      allow create, update: if admin() && d().keys().hasOnly(['list', 'photos'])
+        && (!('list' in d()) || (d().list is list && d().list.size() <= 40))
+        && (!('photos' in d()) || (d().photos is map && d().photos.size() <= 60));
+    }
+    match /purchases/{id} {
+      allow read: if can('materials') || can('seeMoney');
+      allow create: if can('materials') && stamped()
+        && short(d().materialId, 40) && posNum(d().qty) && posNum(d().baseQty) && amount(d().rate) && amount(d().total)
+        && short(d().supplier, 80) && d().supplier.size() > 0
+        && d().status in ['ordered', 'delivered'] && short(d().orderedOn, 10)
+        && (!('truckNo' in d()) || short(d().truckNo, 16))
+        && (!('driverName' in d()) || short(d().driverName, 40))
+        && (!('note' in d()) || short(d().note, 120));
+      // only an open order changes, and only to delivered/cancelled with delivery details
+      allow update: if can('materials') && resource.data.status == 'ordered'
+        && d().status in ['delivered', 'cancelled']
+        && changed().hasOnly(['status', 'deliveredOn', 'deliveredQty', 'deliveredBy', 'truckNo', 'driverName', 'driverPhone', 'updatedAt'])
+        && (!('deliveredQty' in d()) || posNum(d().deliveredQty))
+        && (!('truckNo' in d()) || short(d().truckNo, 16))
+        && (!('driverName' in d()) || short(d().driverName, 40));
+      allow delete: if admin();
+    }
+    match /materialMoves/{id} {
+      allow read: if active();
+      allow create: if stamped() && posNum(d().qty) && short(d().materialId, 40) && (
+          (can('materials') && d().type in ['use', 'opening', 'return'])
+          // production takes its recipe's material, saved together with the production entry
+          || (can('production') && d().type == 'use' && d().purpose == 'production'
+              && existsAfter(/databases/$(database)/documents/prodUse/$(d().refId))));
+      allow update: if false;
+      allow delete: if admin();
+    }
+    // raw material per product (variants); used automatically when production is added
+    match /recipes/{id} {
+      allow read: if active();
+      allow create, update: if (admin() || can('materials')) && short(d().productId, 40) && short(d().name, 30)
+        && d().batchQty is int && d().batchQty > 0 && d().items is list && d().items.size() <= 30;
+      allow delete: if admin();
+    }
+    // what one production entry used (id = the production entry). Created with the production;
+    // only an admin corrects it (each correction is also its own materialMoves entry).
+    match /prodUse/{id} {
+      allow read: if can('materials') || can('seeMoney') || admin();
+      allow create: if can('production') && stamped() && d().lines is list && d().lines.size() <= 30
+        && existsAfter(/databases/$(database)/documents/movements/$(id));
+      allow update: if admin() && changed().hasOnly(['lines', 'edits', 'reversed', 'editedAt'])
+        && d().lines is list && d().edits is list && d().edits.size() <= 30;
+      allow delete: if false;
+    }
+    match /drivers/{id} {
+      allow read: if active();
+      allow create, update: if (admin() || can('sales')) && d().keys().hasOnly(['name', 'phone', 'vehicleNo', 'active']);
+      allow delete: if admin();
+    }
+
+    match /users/{id} {
+      allow read: if active() || (signedIn() && uid() == id);
+      allow create: if signedIn() && (
+          // first person sets up the firm and becomes admin
+          (uid() == id && setupRunning() && d().role == 'admin' && d().status == 'active')
+          // anyone else signing in asks to join; an admin approves
+          || (uid() == id && d().status == 'pending' && d().role == 'member' && d().perms.size() == 0)
+          // admin adds a username + PIN worker
+          || admin());
+      allow update: if admin()
+        || (active() && uid() == id && changed().hasOnly(['name', 'photo']));
+      allow delete: if false;
+    }
+    match /profiles/{id} {
+      allow read, create, update: if (signedIn() && uid() == id) || admin();
+      allow delete: if false;
+    }
+
+    match /partners/{id} {
+      allow read: if active();
+      allow create: if setupRunning() || admin();
+      allow update: if admin();
+      allow delete: if false;
+    }
+
+    match /movements/{id} {
+      allow read: if active();
+      allow create: if stamped() && posInt(d().qty) && (
+          (d().type == 'production' && can('production')
+            && (d().forUid == uid() || can('enterForOthers')))
+          || (d().type == 'stock-add' && can('stockAdd'))
+          || (d().type == 'rejection' && (can('stockAdd') || can('production')))
+          || (d().type == 'sale' && can('sales') && existsAfter(/databases/$(database)/documents/sales/$(d().refId))));
+      allow update: if false;
+      allow delete: if admin();
+    }
+
+    match /customers/{id} {
+      allow read: if seeSales();
+      allow create, update: if (can('sales') || can('payments') || admin())
+        && d().keys().hasOnly(['name', 'nameLower', 'phone', 'address', 'sold', 'paid', 'due', 'lastAt'])
+        && (!('address' in d()) || d().address.size() <= 50);
+      allow delete: if admin();
+    }
+    match /sales/{id} {
+      allow read: if seeSales();
+      allow create: if can('sales') && stamped() && posInt(d().qty) && amount(d().total) && amount(d().received)
+        && d().received <= d().total && d().status in ['pending', 'partial', 'delivered']
+        && (!('deliveredQty' in d()) || (d().deliveredQty >= 0 && d().deliveredQty <= d().qty));
+      // only delivery progress may change; delivered can never exceed ordered or go down
+      allow update: if can('sales')
+        && changed().hasOnly(['status', 'statusAt', 'statusBy', 'challanNo', 'deliveredQty', 'driverId', 'driver', 'driverPhone', 'updatedAt'])
+        && d().status in ['pending', 'partial', 'delivered', 'transit']
+        && (!('deliveredQty' in d()) || (d().deliveredQty <= d().qty && d().deliveredQty >= resource.data.get('deliveredQty', 0)));
+      allow delete: if admin();
+    }
+    match /deliveries/{id} {
+      allow read: if seeSales();
+      allow create: if can('sales') && stamped() && posInt(d().qty) && existsAfter(/databases/$(database)/documents/sales/$(d().saleId));
+      allow update: if false;
+      allow delete: if admin();
+    }
+    match /payments/{id} {
+      allow read: if seeSales();
+      allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    match /expenses/{id} {
+      allow read: if seeExpenses();
+      allow create: if can('expenses') && stamped() && amount(d().amount) && d().amount > 0;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    match /repayments/{id} {
+      allow read: if seeExpenses();
+      allow create: if (admin() || can('settle')) && stamped() && amount(d().amount) && d().amount > 0;
+      allow update: if false;
+      allow delete: if admin();
+    }
+  }
+}

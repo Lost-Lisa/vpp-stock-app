@@ -1,0 +1,17 @@
+{
+  "projects": {
+    "default": "vpp-stock"
+  },
+  "targets": {
+    "vpp-stock": {
+      "hosting": {
+        "classic": [
+          "vpp-stock"
+        ],
+        "vivid": [
+          "vpp-stock-vivid"
+        ]
+      }
+    }
+  }
+}

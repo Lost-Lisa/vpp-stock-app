@@ -1,0 +1,255 @@
+# Every push to main:
+#   web      → build the website, publish it + Firestore rules, then Cloud Functions (~5 min)
+#   android  → build the APK (~20 min) ONLY when asked: commit message contains [apk],
+#              or Actions → Run workflow with "Also build the Android APK" ticked
+#   android-lite → the small app that only opens the website full screen (~3 min), on the same trigger
+#              or when the commit message contains [lite]; published as the "android-lite" release
+#   report   → write the outcome (and logs of any failed step) to the `ci-status` branch
+# Needs repo secret FIREBASE_SERVICE_ACCOUNT (service account JSON key) and repo variable
+# FIREBASE_PROJECT (the Firebase project id). Until the secret exists the web job stops at its
+# first step with a clear message; nothing else is touched.
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: Also build the Android APK
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  PROJECT: ${{ vars.FIREBASE_PROJECT || 'vpp-stock' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Service account
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy)."; exit 1; fi
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Build both websites (classic + vivid design)
+        working-directory: app
+        run: |
+          npm ci --legacy-peer-deps
+          npx expo export --platform web --output-dir dist
+          EXPO_PUBLIC_DESIGN=vivid npx expo export --platform web --output-dir dist-vivid --clear
+      - name: Link the lite Android app to the website (assetlinks.json, needs the release key)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then echo "no release key: the lite app will show a small address bar"; exit 0; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          FP=$(keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -alias vpp -storepass "$KS_PASS" | grep -m1 'SHA256:' | awk '{print $2}')
+          rm -f "$RUNNER_TEMP/release.jks"
+          for d in app/dist app/dist-vivid; do
+            printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.virendraplastic.stock.lite","sha256_cert_fingerprints":["%s"]}}]\n' "$FP" > "$d/assetlinks.json"
+          done
+          echo "assetlinks.json written for $FP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: app/dist
+          retention-days: 3
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Check Firestore rules on the emulator (stops the deploy if a check fails)
+        run: |
+          npm ci --no-audit --no-fund
+          npm run test:rules
+      - name: Cloud Functions (visit counter) - install and check
+        working-directory: functions
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+      - name: Create the second site (first run only)
+        run: npx --yes firebase-tools@15 hosting:sites:create "$PROJECT-vivid" --project "$PROJECT" --non-interactive || echo "site exists"
+      - name: Publish rules and both websites
+        run: npx --yes firebase-tools@15 deploy --only firestore:rules,firestore:indexes,hosting:classic,hosting:vivid --project "$PROJECT" --non-interactive --force
+      # Separate so the website still goes live on the free Spark plan (functions need Blaze).
+      - name: Publish Cloud Functions (Blaze plan only)
+        continue-on-error: true
+        run: |
+          npx --yes firebase-tools@15 deploy --only functions --project "$PROJECT" --non-interactive --force \
+            || { echo "::warning::Cloud Functions not deployed (needs the Blaze plan). Only the visit counter uses them."; exit 1; }
+      - name: Check the database
+        run: |
+          npm install --no-save --no-package-lock firebase-admin@13
+          node firebase-tests/health.mjs
+
+  android:
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_apk) || contains(github.event.head_commit.message, '[apk]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build APK
+        working-directory: app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          NODE_ENV: production
+        run: |
+          npm ci --legacy-peer-deps
+          npx expo prebuild --platform android --no-install --clean
+          cd android
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/vpp-stock.apk"
+          ls -lh "$GITHUB_WORKSPACE/vpp-stock.apk"
+      - name: Sign with the release key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::warning::ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD not set: APK stays signed with the public debug key."
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias vpp \
+            --ks-pass env:KS_PASS --key-pass env:KS_PASS --out signed.apk vpp-stock.apk
+          "$BT/apksigner" verify --print-certs signed.apk | grep -E "SHA-1|SHA-256" | head -4
+          mv signed.apk vpp-stock.apk
+          rm -f "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: vpp-stock.apk
+          retention-days: 14
+
+  android-lite:
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_apk) || contains(github.event.head_commit.message, '[apk]') || contains(github.event.head_commit.message, '[lite]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build the lite APK (opens the website)
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          gradle -p android-shell assembleRelease --no-daemon
+          cp android-shell/app/build/outputs/apk/release/app-release.apk vpp-lite.apk
+          ls -lh vpp-lite.apk
+      - name: Sign with the release key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ] || [ -z "$KS_PASS" ]; then echo "::warning::No release key: lite APK stays debug-signed."; exit 0; fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias vpp \
+            --ks-pass env:KS_PASS --key-pass env:KS_PASS --out signed.apk vpp-lite.apk
+          mv signed.apk vpp-lite.apk
+          rm -f "$RUNNER_TEMP/release.jks"
+      - name: Publish as the "android-lite" GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-lite --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-lite vpp-lite.apk --title "Android app (lite: opens the website)" \
+            --notes "Build ${{ github.run_number }} · commit ${GITHUB_SHA::7} · $(du -h vpp-lite.apk | cut -f1)" --target "$GITHUB_SHA"
+          echo "::notice::Lite APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/android-lite"
+
+  publish-apk:
+    needs: [web, android]
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_apk) || contains(github.event.head_commit.message, '[apk]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: apk
+      - name: Publish APK as the "android-latest" GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f=apk/vpp-stock.apk
+          notes="Build ${{ github.run_number }} · versionCode $((100 + ${{ github.run_number }})) · commit ${GITHUB_SHA::7} · $(du -h $f | cut -f1)"
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-latest "$f" --title "Android app (latest)" --notes "$notes" --target "$GITHUB_SHA" --latest
+          echo "::notice::APK: https://github.com/${GITHUB_REPOSITORY}/releases/tag/android-latest"
+      # Firebase's free (Spark) plan refuses .apk files. After upgrading to Blaze, set the repo
+      # variable APK_ON_WEBSITE=true and the APK is also served at /download/vpp-stock.apk.
+      - uses: actions/download-artifact@v4
+        if: vars.APK_ON_WEBSITE == 'true'
+        with:
+          name: web
+          path: app/dist
+      - name: Publish website with APK (Blaze plan only)
+        if: vars.APK_ON_WEBSITE == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          mkdir -p app/dist/download && cp apk/vpp-stock.apk app/dist/download/
+          echo "{\"build\": ${{ github.run_number }}, \"url\": \"/download/vpp-stock.apk\"}" > app/dist/download/latest.json
+          npx --yes firebase-tools@15 deploy --only hosting:classic --project "$PROJECT" --non-interactive --force
+
+  report:
+    if: always()
+    needs: [web, android, android-lite, publish-apk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write status to the ci-status branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out && cd out
+          {
+            echo "# Run ${{ github.run_number }} · ${GITHUB_SHA::7} · $(date -u +%FT%TZ)"
+            echo "- web: ${{ needs.web.result }}"
+            echo "- android: ${{ needs.android.result }}"
+            echo "- publish-apk: ${{ needs.publish-apk.result }}"
+          } > status.md
+          # logs of every failed job (job logs are available as soon as that job finishes)
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ github.run_id }}/jobs" --jq '.jobs[] | select(.conclusion=="failure") | .id'); do
+            curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" -o "job-$id.log" || true
+            grep -nE "error|Error|ERROR|FAILED|What went wrong|Exception|Caused by|exit code" "job-$id.log" | head -n 150 > "job-$id.errors.txt" || true
+            tail -n 300 "job-$id.log" > "job-$id.tail.txt"
+            rm "job-$id.log"
+          done
+          cat status.md
+          git init -q -b ci-status
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git add -A && git commit -q -m "run ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-status

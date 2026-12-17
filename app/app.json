@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "VPP Stock",
+    "slug": "vpp-stock",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.virendraplastic.stock"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0D3B2B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.virendraplastic.stock",
+      "versionCode": 1
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro"
+    },
+    "scheme": "vpp-stock",
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Profile photo",
+          "cameraPermission": "Profile photo"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
