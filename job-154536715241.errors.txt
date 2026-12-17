@@ -1,0 +1,4 @@
+135:2026-12-17T17:53:52.7453923Z ##[group]Run if [ -z "$SA" ]; then echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy)."; exit 1; fi
+136:2026-12-17T17:53:52.7454675Z [36;1mif [ -z "$SA" ]; then echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy)."; exit 1; fi[0m
+144:2026-12-17T17:53:52.7911575Z ##[error]Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy).
+145:2026-12-17T17:53:52.7920198Z ##[error]Process completed with exit code 1.

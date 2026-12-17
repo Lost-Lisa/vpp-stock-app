@@ -1,0 +1,160 @@
+﻿2026-12-17T17:53:39.0108812Z Current runner version: '2.338.2'
+2026-12-17T17:53:39.0135406Z ##[group]Runner Image Provisioner
+2026-12-17T17:53:39.0136372Z Hosted Compute Agent
+2026-12-17T17:53:39.0137026Z Version: 20261111.635
+2026-12-17T17:53:39.0137665Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-17T17:53:39.0138434Z Build Date: 2026-11-11T01:49:01Z
+2026-12-17T17:53:39.0139146Z Worker ID: {d39bed7e-b435-4d55-9468-1c302149d47f}
+2026-12-17T17:53:39.0140061Z Region: us-east-1
+2026-12-17T17:53:39.0140669Z Cloud: AWS
+2026-12-17T17:53:39.0141197Z ##[endgroup]
+2026-12-17T17:53:39.0143027Z ##[group]Operating System
+2026-12-17T17:53:39.0143644Z Ubuntu
+2026-12-17T17:53:39.0144199Z 26.04.1
+2026-12-17T17:53:39.0144706Z LTS
+2026-12-17T17:53:39.0145245Z ##[endgroup]
+2026-12-17T17:53:39.0145826Z ##[group]Runner Image
+2026-12-17T17:53:39.0146423Z Image: ubuntu-26.04
+2026-12-17T17:53:39.0146999Z Version: 20261129.15.1
+2026-12-17T17:53:39.0148279Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-17T17:53:39.0150140Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-17T17:53:39.0151190Z ##[endgroup]
+2026-12-17T17:53:39.0152414Z ##[group]GITHUB_TOKEN Permissions
+2026-12-17T17:53:39.0154640Z Actions: read
+2026-12-17T17:53:39.0155229Z Contents: write
+2026-12-17T17:53:39.0155876Z Metadata: read
+2026-12-17T17:53:39.0156426Z ##[endgroup]
+2026-12-17T17:53:39.0158895Z Secret source: Actions
+2026-12-17T17:53:39.0160060Z Cache mode: write
+2026-12-17T17:53:39.0161024Z Prepare workflow directory
+2026-12-17T17:53:39.0613886Z Prepare all required actions
+2026-12-17T17:53:39.0666824Z Getting action download info
+2026-12-17T17:53:39.3333754Z Download action repository 'actions/checkout@v5' (SHA:fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09)
+2026-12-17T17:53:41.3982942Z Download action repository 'actions/setup-node@v5' (SHA:a0853c24544627f65ddf259abe73b1d18a591444)
+2026-12-17T17:53:41.5832596Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-17T17:53:41.8102217Z Download action repository 'actions/setup-java@v5' (SHA:b6effb05e454b25005698d916606bdc6ffcbf961)
+2026-12-17T17:53:42.1083911Z Complete job name: web
+2026-12-17T17:53:42.1846410Z ##[group]Run actions/checkout@v5
+2026-12-17T17:53:42.1847990Z with:
+2026-12-17T17:53:42.1849015Z   repository: Lost-Lisa/vpp-stock-app
+2026-12-17T17:53:42.1856285Z   token: ***
+2026-12-17T17:53:42.1857142Z   ssh-strict: true
+2026-12-17T17:53:42.1857921Z   ssh-user: git
+2026-12-17T17:53:42.1858681Z   persist-credentials: true
+2026-12-17T17:53:42.1859486Z   clean: true
+2026-12-17T17:53:42.1860399Z   sparse-checkout-cone-mode: true
+2026-12-17T17:53:42.1861301Z   fetch-depth: 1
+2026-12-17T17:53:42.1862046Z   fetch-tags: false
+2026-12-17T17:53:42.1862801Z   show-progress: true
+2026-12-17T17:53:42.1863585Z   lfs: false
+2026-12-17T17:53:42.1864266Z   submodules: false
+2026-12-17T17:53:42.1865029Z   set-safe-directory: true
+2026-12-17T17:53:42.1865891Z   allow-unsafe-pr-checkout: false
+2026-12-17T17:53:42.1867046Z env:
+2026-12-17T17:53:42.1867721Z   PROJECT: vpp-stock
+2026-12-17T17:53:42.1868453Z ##[endgroup]
+2026-12-17T17:53:45.9931951Z Syncing repository: Lost-Lisa/vpp-stock-app
+2026-12-17T17:53:45.9933389Z ##[group]Getting Git version info
+2026-12-17T17:53:45.9933894Z Working directory is '/home/runner/work/vpp-stock-app/vpp-stock-app'
+2026-12-17T17:53:45.9979993Z [command]/usr/bin/git version
+2026-12-17T17:53:46.0040501Z git version 2.56.1
+2026-12-17T17:53:46.0064793Z ##[endgroup]
+2026-12-17T17:53:46.0079008Z Temporarily overriding HOME='/home/runner/work/_temp/f9aebf7f-47ed-4724-a69f-0c0e3aab870e' before making global git config changes
+2026-12-17T17:53:46.0087179Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T17:53:46.0088647Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/vpp-stock-app/vpp-stock-app
+2026-12-17T17:53:46.0613132Z Deleting the contents of '/home/runner/work/vpp-stock-app/vpp-stock-app'
+2026-12-17T17:53:46.0614608Z ##[group]Initializing the repository
+2026-12-17T17:53:46.0615350Z [command]/usr/bin/git init /home/runner/work/vpp-stock-app/vpp-stock-app
+2026-12-17T17:53:46.1352920Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T17:53:46.1353579Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T17:53:46.1354049Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T17:53:46.1354461Z hint: call:
+2026-12-17T17:53:46.1354721Z hint:
+2026-12-17T17:53:46.1355045Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T17:53:46.1355364Z hint:
+2026-12-17T17:53:46.1355704Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T17:53:46.1356210Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T17:53:46.1356680Z hint:
+2026-12-17T17:53:46.1356920Z hint: 	git branch -m <name>
+2026-12-17T17:53:46.1357191Z hint:
+2026-12-17T17:53:46.1357532Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T17:53:46.1384657Z Initialized empty Git repository in /home/runner/work/vpp-stock-app/vpp-stock-app/.git/
+2026-12-17T17:53:46.1392853Z [command]/usr/bin/git remote add origin https://github.com/Lost-Lisa/vpp-stock-app
+2026-12-17T17:53:46.1461580Z ##[endgroup]
+2026-12-17T17:53:46.1462380Z ##[group]Disabling automatic garbage collection
+2026-12-17T17:53:46.1462999Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-17T17:53:46.1479274Z ##[endgroup]
+2026-12-17T17:53:46.1480453Z ##[group]Setting up auth
+2026-12-17T17:53:46.1484960Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T17:53:46.1506275Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T17:53:46.5383152Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T17:53:46.5418902Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T17:53:46.5592195Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T17:53:46.5633222Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T17:53:46.5799414Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-17T17:53:46.5826577Z ##[endgroup]
+2026-12-17T17:53:46.5827414Z ##[group]Fetching the repository
+2026-12-17T17:53:46.5833962Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +175ff43bbc485e3791aaabcaeb5ee6b86cd69294:refs/remotes/origin/main
+2026-12-17T17:53:46.9791445Z From https://github.com/Lost-Lisa/vpp-stock-app
+2026-12-17T17:53:46.9801259Z  * [new ref]         175ff43bbc485e3791aaabcaeb5ee6b86cd69294 -> origin/main
+2026-12-17T17:53:46.9806328Z ##[endgroup]
+2026-12-17T17:53:46.9807067Z ##[group]Determining the checkout info
+2026-12-17T17:53:46.9807881Z ##[endgroup]
+2026-12-17T17:53:46.9808410Z [command]/usr/bin/git sparse-checkout disable
+2026-12-17T17:53:46.9860532Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-17T17:53:46.9921636Z ##[group]Checking out the ref
+2026-12-17T17:53:46.9923036Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-17T17:53:47.0080315Z Switched to a new branch 'main'
+2026-12-17T17:53:47.0114016Z branch 'main' set up to track 'origin/main'.
+2026-12-17T17:53:47.0154748Z ##[endgroup]
+2026-12-17T17:53:47.0174771Z [command]/usr/bin/git log -1 --format=%H
+2026-12-17T17:53:47.0200466Z 175ff43bbc485e3791aaabcaeb5ee6b86cd69294
+2026-12-17T17:53:47.0407694Z ##[group]Run actions/setup-node@v5
+2026-12-17T17:53:47.0407974Z with:
+2026-12-17T17:53:47.0408232Z   node-version: 22
+2026-12-17T17:53:47.0408452Z   cache: npm
+2026-12-17T17:53:47.0408690Z   cache-dependency-path: app/package-lock.json
+2026-12-17T17:53:47.0408975Z   always-auth: false
+2026-12-17T17:53:47.0409236Z   check-latest: false
+2026-12-17T17:53:47.0411280Z   token: ***
+2026-12-17T17:53:47.0411550Z   package-manager-cache: true
+2026-12-17T17:53:47.0411790Z env:
+2026-12-17T17:53:47.0412002Z   PROJECT: vpp-stock
+2026-12-17T17:53:47.0412234Z ##[endgroup]
+2026-12-17T17:53:47.3351433Z (node:2233) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T17:53:47.3357799Z Found in cache @ /opt/hostedtoolcache/node/22.23.5/x64
+2026-12-17T17:53:47.3358567Z ##[group]Environment details
+2026-12-17T17:53:47.3370510Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T17:53:52.0999085Z node: v22.23.5
+2026-12-17T17:53:52.1009692Z npm: 10.9.9
+2026-12-17T17:53:52.1010607Z yarn: 1.22.22
+2026-12-17T17:53:52.1011298Z ##[endgroup]
+2026-12-17T17:53:52.1041012Z [command]/opt/hostedtoolcache/node/22.23.5/x64/bin/npm config get cache
+2026-12-17T17:53:52.5878181Z /home/runner/.npm
+2026-12-17T17:53:52.7338085Z npm cache is not found
+2026-12-17T17:53:52.7453923Z ##[group]Run if [ -z "$SA" ]; then echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy)."; exit 1; fi
+2026-12-17T17:53:52.7454675Z [36;1mif [ -z "$SA" ]; then echo "::error::Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy)."; exit 1; fi[0m
+2026-12-17T17:53:52.7455167Z [36;1mecho "$SA" > "$RUNNER_TEMP/sa.json"[0m
+2026-12-17T17:53:52.7455568Z [36;1mecho "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"[0m
+2026-12-17T17:53:52.7837134Z shell: /usr/bin/bash -e {0}
+2026-12-17T17:53:52.7837477Z env:
+2026-12-17T17:53:52.7837741Z   PROJECT: vpp-stock
+2026-12-17T17:53:52.7837978Z   SA: 
+2026-12-17T17:53:52.7838216Z ##[endgroup]
+2026-12-17T17:53:52.7911575Z ##[error]Add the FIREBASE_SERVICE_ACCOUNT secret (README → Automatic deploy).
+2026-12-17T17:53:52.7920198Z ##[error]Process completed with exit code 1.
+2026-12-17T17:53:52.8053267Z Post job cleanup.
+2026-12-17T17:53:52.8778278Z [command]/usr/bin/git version
+2026-12-17T17:53:52.8821508Z git version 2.56.1
+2026-12-17T17:53:52.8868743Z Temporarily overriding HOME='/home/runner/work/_temp/fcc7f621-6959-4699-97eb-2f0286ce5c10' before making global git config changes
+2026-12-17T17:53:52.8871990Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T17:53:52.8890934Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/vpp-stock-app/vpp-stock-app
+2026-12-17T17:53:52.8940885Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T17:53:52.8984044Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T17:53:52.9275163Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T17:53:52.9311324Z http.https://github.com/.extraheader
+2026-12-17T17:53:52.9312913Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-17T17:53:52.9375471Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T17:53:52.9625122Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T17:53:52.9689501Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T17:53:53.0054761Z Cleaning up orphan processes
