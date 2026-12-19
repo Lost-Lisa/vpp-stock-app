@@ -54,7 +54,7 @@ export function MaterialUseSheet({ materialId, mode = 'use', onDone }: { materia
           ]}
         />
       ) : null}
-      <SelectField label="सामान · Material" value={mid} onChange={(v) => (setMid(v), setSize(''))} options={materials.map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+      <SelectField label="सामान · Material" value={mid} onChange={(v) => (setMid(v), setSize(''))} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
       {m.sizes?.length ? <ChoiceRow label="साइज़ · Size" value={size} onChange={setSize} options={m.sizes.map((s) => ({ id: s, label: s }))} /> : null}
       {err.size ? <ErrorNote message={err.size} /> : null}
       <TextField

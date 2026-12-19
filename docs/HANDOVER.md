@@ -120,3 +120,6 @@ npx expo start --web --port 8082     # http://127.0.0.1:8082/?demo=1  (ALWAYS ?d
 - **Printing**: `printDoc()` opens the document alone in a new tab, and that tab starts the print dialog by itself.
 - **Recipes by group**: a recipe saved with productId `g:<groupId>` covers every colour in the group; a recipe for one colour overrides it (`recipesFor`).
 - **Reports**: filter by group, then by colour; the "All" view adds a table of produced and sold per group.
+- **Raw material groups**: Granules, Colour, Packing, Consumables & maintenance, Other (`MAT_GROUPS`; built-in materials have a default group). Built-in Silicone spray (pcs) and Hydraulic oil (L) added. The admin's pencil button edits name, group, quality grades (Virgin/Medium/Low, each kept as its own stock line like sizes), low level, or hides a material. Edits are saved in `meta/materials.edits`, so built-in materials can be changed too; hidden materials drop out of pickers and the stock list.
+- **Quick sale** (Home): sells loose pieces straight from stock (group → colour → pieces), with no bag needed; pieces sitting in bags are not offered. Quick sale from inside a bag still works.
+- **Sales page on phones**: field pairs and button rows wrap to full width.

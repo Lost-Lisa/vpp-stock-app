@@ -69,7 +69,7 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
 
   return (
     <>
-      <SelectField label="सामान · Material" value={mid} onChange={pickMaterial} options={materials.map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+      <SelectField label="सामान · Material" value={mid} onChange={pickMaterial} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
       {m.sizes?.length ? <ChoiceRow label="साइज़ · Size" value={size} onChange={setSize} options={m.sizes.map((s) => ({ id: s, label: s }))} /> : null}
       {errors.size ? <Text style={styles.err}>{errors.size}</Text> : null}
       {units.length > 1 ? <ChoiceRow label="किसमें खरीदा · Bought in" value={unit} onChange={setUnit} options={units.map((u) => ({ id: u, label: bi(UNIT_TEXT[u].hi, UNIT_TEXT[u].en) }))} /> : null}

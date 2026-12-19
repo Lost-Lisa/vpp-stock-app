@@ -1,18 +1,17 @@
 // Quick sale straight from a bag: name + phone, pieces from this bag, paid now; the place is saved for the sales map.
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { groupIN, parseAmount, rupee } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
-import { Bag, bagId, isContainer, parseBagNo, useBags } from '../store/bags';
-import { CameraScan } from './CameraScan';
+import { Bag, baggedBy, useBags } from '../store/bags';
 import { useBillActions, useBilling } from '../store/billing';
-import { productById } from '../store/catalog';
+import { colourById, groupOf, productById, visibleGroups } from '../store/catalog';
 import { computeTotal } from '../store/selectors';
 import { useStore } from '../store/store';
 import { colors, type } from '../theme/tokens';
-import { TextField } from './Fields';
+import { SelectField, TextField } from './Fields';
 import { Text } from './Text';
 import { Button, Chip, ErrorNote } from './ui';
 
@@ -32,7 +31,7 @@ export function useHere(want = true) {
   return geo;
 }
 
-export function QuickSale({ bag, bags, onDone }: { bag: Bag; bags: Bag[]; onDone?: () => void }) {
+export function QuickSale({ bag, bags, productId, onDone }: { bag?: Bag; bags: Bag[]; productId?: string; onDone?: () => void }) {
   const bi = useBi();
   const router = useRouter();
   const { data } = useStore();
@@ -42,18 +41,21 @@ export function QuickSale({ bag, bags, onDone }: { bag: Bag; bags: Bag[]; onDone
   const geo = useHere();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [qty, setQty] = useState(String(bag.qty));
+  const [qty, setQty] = useState(bag ? String(bag.qty) : '');
   const [paid, setPaid] = useState(true);
-  const pid = bag.productId!;
+  const pid = bag ? bag.productId! : productId!;
   const p = productById(pid);
   const rate = data.prices.prices[pid] ?? p.defaultRate;
-  const n = Math.min(bag.qty, Math.round(parseAmount(qty)));
+  const inBags = bag ? 0 : baggedBy(bags)[pid] ?? 0;
+  // loose = stock not sitting in a bag (bag counts stay right)
+  const max = bag ? bag.qty : Math.max(0, (data.totals.stock[pid] ?? 0) - inBags);
+  const n = Math.min(max, Math.round(parseAmount(qty)));
   const total = computeTotal(pid, n, rate);
   return (
     <View style={styles.form}>
       <TextField label="नाम · Name" value={name} onChangeText={setName} maxLength={60} />
       <TextField label="मोबाइल · Phone" value={phone} onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))} keyboardType="phone-pad" />
-      <TextField label={`पीस · Pieces (बैग में ${bag.qty})`} value={qty} onChangeText={setQty} numeric hint={`${rupee(total)} · ${bi('GST सहित', 'GST incl.')}`} />
+      <TextField label={bag ? `पीस · Pieces (बैग में ${bag.qty})` : `पीस · Pieces (खुले ${groupIN(max)}${inBags ? ` · बैग में ${groupIN(inBags)}` : ''})`} value={qty} onChangeText={setQty} numeric hint={`${rupee(total)} · ${bi('GST सहित', 'GST incl.')}`} />
       <View style={styles.row}>
         <Chip tone={paid ? 'ok' : 'neutral'} selected={paid} label={bi('पैसा मिल गया', 'Paid now')} onPress={() => setPaid(true)} />
         <Chip tone={!paid ? 'ok' : 'neutral'} selected={!paid} label={bi('उधार', 'On credit')} onPress={() => setPaid(false)} />
@@ -73,7 +75,7 @@ export function QuickSale({ bag, bags, onDone }: { bag: Bag; bags: Bag[]; onDone
                 type: 'b2c',
                 customer: name,
                 phone,
-                lines: [{ productId: pid, qty: n, rate, picks: [{ bag, take: n, whole: n === bag.qty }], loose: 0 }],
+                lines: [{ productId: pid, qty: n, rate, picks: bag ? [{ bag, take: n, whole: n === bag.qty }] : [], loose: bag ? 0 : n }],
                 deliveryFee: 0,
                 received: paid ? Math.round(total) : 0,
                 vehicle: 'self',
@@ -97,57 +99,40 @@ const styles = StyleSheet.create({
   form: { gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' },
   flex: { flex: 1, minWidth: 0 },
-  btn: { minWidth: 90 },
+  colour: { alignItems: 'center', gap: 2, minWidth: 72, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border },
+  colourOn: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.muted },
+  swatch: { width: 22, height: 22, borderRadius: 11, borderWidth: 1, borderColor: 'rgba(0,0,0,0.15)' },
 });
 
-/** Home → Quick sale: pick the bag (type or scan its number), then the same short form. */
+/** Home → Quick sale: loose pieces straight from stock (no bag). Pick group, colour, pieces, name. */
 export function QuickSaleSheet({ onDone }: { onDone: () => void }) {
-  const bi = useBi();
+  const { data } = useStore();
   const { bags } = useBags();
-  const [code, setCode] = useState('');
-  const [no, setNo] = useState<number | undefined>(undefined);
-  const [scan, setScan] = useState(false);
-  const open = (t: string) => setNo(parseBagNo(t) ?? undefined);
-  const bag = no !== undefined ? bags?.find((b) => b.no === no) : undefined;
-  const ok = bag && bag.status === 'filled' && !isContainer(bag) && !bag.lockedFor && bag.productId;
-  const ready = (bags ?? []).filter((b) => b.status === 'filled' && !isContainer(b) && !b.lockedFor && b.productId);
+  const groups = visibleGroups();
+  const [pid, setPid] = useState(groups[0]?.products[0]?.id ?? '');
+  const gid = pid ? groupOf(pid).id : '';
+  const colours = groups.find((g) => g.group.id === gid)?.products ?? [];
   return (
     <View style={styles.form}>
+      <SelectField
+        label="माल का ग्रुप · Product group"
+        value={gid}
+        onChange={(g) => {
+          const first = groups.find((x) => x.group.id === g)?.products[0];
+          if (first) setPid(first.id);
+        }}
+        options={groups.map(({ group: g }) => ({ value: g.id, label: `${g.nameHi} · ${g.nameEn}` }))}
+      />
       <View style={styles.row}>
-        <View style={styles.flex}>
-          <TextField label="बैग नंबर · Bag no." value={code} onChangeText={setCode} onSubmit={() => open(code)} placeholder="008" maxLength={20} />
-        </View>
-        <Button hi="खोलें" en="Open" onPress={() => open(code)} style={styles.btn} />
+        {colours.map((p) => (
+          <Pressable key={p.id} onPress={() => setPid(p.id)} accessibilityRole="button" accessibilityLabel={p.nameEn} style={[styles.colour, p.id === pid && styles.colourOn]}>
+            <View style={[styles.swatch, { backgroundColor: colourById(p.colour)?.hex ?? colors.faint }]} />
+            <Text style={type.small}>{colourById(p.colour)?.en ?? p.nameEn}</Text>
+            <Text style={[type.chip, { color: colors.mutedForeground }]}>{groupIN(Math.max(0, (data.totals.stock[p.id] ?? 0) - (baggedBy(bags ?? [])[p.id] ?? 0)))}</Text>
+          </Pressable>
+        ))}
       </View>
-      {Platform.OS === 'web' ? <Button variant="secondary" hi="कैमरे से स्कैन" en="Scan with camera" onPress={() => setScan(true)} /> : null}
-      {scan ? (
-        <CameraScan
-          onCode={(c) => {
-            setScan(false);
-            setCode(c);
-            open(c);
-          }}
-          onClose={() => setScan(false)}
-        />
-      ) : null}
-      {no !== undefined && bags && !ok ? (
-        <Text style={[type.small, { color: colors.destructive }]}>
-          {!bag ? bi('यह बैग नहीं मिला', 'Bag not found') : bag.lockedFor ? bi(`यह बैग ${bag.lockedFor.customer} के लिए रखा है`, `This bag is reserved for ${bag.lockedFor.customer}`) : bi('बैग खाली है', 'This bag is empty')}
-        </Text>
-      ) : null}
-      {!ok && ready.length ? (
-        <View style={styles.row}>
-          {ready.slice(0, 12).map((b) => (
-            <Chip key={b.id} tone="neutral" label={`${bagId(b.no)} · ${productById(b.productId!).nameEn} · ${b.qty}`} onPress={() => { setCode(bagId(b.no)); setNo(b.no); }} />
-          ))}
-        </View>
-      ) : null}
-      {ok && bags ? (
-        <>
-          <Text style={type.bodySemi}>{`${bagId(bag.no)} · ${bi(productById(bag.productId!).nameHi, productById(bag.productId!).nameEn)} · ${groupIN(bag.qty)} pcs`}</Text>
-          <QuickSale key={bag.id} bag={bag} bags={bags} onDone={onDone} />
-        </>
-      ) : null}
+      {pid ? <QuickSale key={pid} bags={bags ?? []} productId={pid} onDone={onDone} /> : null}
     </View>
   );
 }

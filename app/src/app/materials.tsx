@@ -10,11 +10,11 @@ import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { useSheets } from '../components/sheets/SheetHost';
 import { Text } from '../components/Text';
-import { Button, Card, Chip, EmptyNote, Hairline, SectionHeader, SkeletonCard } from '../components/ui';
+import { Button, Card, Chip, EmptyNote, Hairline, Label, SectionHeader, SkeletonCard } from '../components/ui';
 import { rupee, rupeeShort } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useAuth } from '../store/auth';
-import { Purchase, qtyText, stockLines, todayISO, UNIT_TEXT, useMaterialMoves, useMaterials, usePurchases } from '../store/materials';
+import { groupOfMaterial, MAT_GROUPS, Purchase, qtyText, stockLines, todayISO, UNIT_TEXT, useMaterialMoves, useMaterials, usePurchases } from '../store/materials';
 import { PhIconName } from '../theme/phIcons';
 import { colors, type } from '../theme/tokens';
 
@@ -67,10 +67,13 @@ export default function MaterialsScreen() {
       {!lines ? (
         <SkeletonCard lines={4} />
       ) : (
+        MAT_GROUPS.map((g) => ({ g, ls: lines.filter((l) => !l.m.hidden && groupOfMaterial(l.m) === g.id) })).filter((x) => x.ls.length).map(({ g, ls }) => (
+        <View key={g.id}>
+        <Label style={styles.groupLabel}>{bi(g.hi, g.en)}</Label>
         <Card flush>
-          {lines.map((l, i) => {
+          {ls.map((l, i) => {
             const low = l.qty <= l.m.lowAt;
-            const ord = !l.size || i === lines.findIndex((x) => x.m.id === l.m.id) ? onOrder[l.m.id] : 0;
+            const ord = !l.size || i === ls.findIndex((x) => x.m.id === l.m.id) ? onOrder[l.m.id] : 0;
             return (
               <View key={`${l.m.id}-${l.size ?? ''}`}>
                 {i > 0 ? <Hairline inset /> : null}
@@ -100,12 +103,27 @@ export default function MaterialsScreen() {
                     <Text style={type.small}>{unitOf(l.m.id)}</Text>
                   </View>
                   </Pressable>
+                  {isAdmin && (!l.size || ls.findIndex((x) => x.m.id === l.m.id) === i) ? (
+                    <Pressable onPress={() => sheets.open({ kind: 'material', material: l.m })} accessibilityRole="button" accessibilityLabel={`Edit ${l.m.nameEn}`} hitSlop={8} style={styles.edit}>
+                      <Icon name="pencil-simple" size={18} color={colors.mutedForeground} />
+                    </Pressable>
+                  ) : isAdmin ? <View style={styles.edit} /> : null}
                 </View>
               </View>
             );
           })}
         </Card>
+        </View>
+        ))
       )}
+      {isAdmin && materials.some((m) => m.hidden) ? (
+        <View style={[styles.hiddenRow, styles.gap]}>
+          <Text style={type.small}>{bi('छिपे हुए:', 'Hidden:')}</Text>
+          {materials.filter((m) => m.hidden).map((m) => (
+            <Chip key={m.id} tone="neutral" label={bi(m.nameHi, m.nameEn)} onPress={() => sheets.open({ kind: 'material', material: m })} />
+          ))}
+        </View>
+      ) : null}
       {isAdmin ? <Button variant="secondary" hi="नया सामान जोड़ें" en="Add another material" onPress={() => sheets.open({ kind: 'material' })} style={styles.gap} /> : null}
 
       {seeBuys ? (
@@ -239,6 +257,9 @@ function PurchaseRow({ p, name, onPress, action }: { p: Purchase; name: string; 
 }
 
 const styles = StyleSheet.create({
+  groupLabel: { marginTop: 14, marginBottom: 6 },
+  edit: { width: 28, alignItems: 'center', justifyContent: 'center' },
+  hiddenRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   flex: { flex: 1, minWidth: 0 },
   gap: { marginTop: 10 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 4 },

@@ -42,7 +42,26 @@ export interface Material {
   /** productPhotos/{photoId}: real photo the admin added */
   photoId?: string;
   custom?: boolean;
+  /** shelf on the Raw material screen */
+  group?: MatGroup;
+  /** hidden from pickers and the stock list (history keeps the name) */
+  hidden?: boolean;
 }
+
+export type MatGroup = 'granules' | 'colour' | 'packing' | 'consumables' | 'other';
+export const MAT_GROUPS: { id: MatGroup; hi: string; en: string }[] = [
+  { id: 'granules', hi: 'दाना (ग्रेन्यूल)', en: 'Granules' },
+  { id: 'colour', hi: 'रंग (मास्टरबैच)', en: 'Colour' },
+  { id: 'packing', hi: 'पैकिंग', en: 'Packing' },
+  { id: 'consumables', hi: 'मशीन का सामान', en: 'Consumables & maintenance' },
+  { id: 'other', hi: 'अन्य', en: 'Other' },
+];
+const DEFAULT_GROUP: Record<string, MatGroup> = { pp: 'granules', hdpe: 'granules', regrind: 'granules', masterbatch: 'colour', carton: 'packing', polybag: 'packing', silicone: 'consumables', hydraulic: 'consumables' };
+export const groupOfMaterial = (m: Material): MatGroup => m.group ?? DEFAULT_GROUP[m.id] ?? 'other';
+/** Quality grades kept as their own stock lines (like sizes). */
+export const QUALITIES = ['Virgin', 'Medium', 'Low'];
+/** Admin changes to any material (built-in or added), kept in meta/materials.edits. */
+export type MaterialEdit = Partial<Pick<Material, 'nameHi' | 'nameEn' | 'group' | 'hidden' | 'lowAt' | 'sizes'>>;
 
 export const BUILTIN_MATERIALS: Material[] = [
   { id: 'pp', nameHi: 'PP दाना', nameEn: 'PP granules', unit: 'kg', buyUnits: [{ unit: 'bag', factor: 25 }, { unit: 'ton', factor: 1000 }], lowAt: 250, icon: 'package' },
@@ -60,6 +79,8 @@ export const BUILTIN_MATERIALS: Material[] = [
   },
   { id: 'carton', nameHi: 'कार्टन (डिब्बा)', nameEn: 'Carton box', unit: 'pcs', lowAt: 50, icon: 'package' },
   { id: 'polybag', nameHi: 'पॉली बैग', nameEn: 'Poly bag', unit: 'kg', lowAt: 5, icon: 'package' },
+  { id: 'silicone', nameHi: 'सिलिकॉन स्प्रे', nameEn: 'Silicone spray', unit: 'pcs', lowAt: 5, icon: 'drop' },
+  { id: 'hydraulic', nameHi: 'हाइड्रोलिक तेल', nameEn: 'Hydraulic oil', unit: 'L', lowAt: 20, icon: 'drop' },
 ];
 
 /** Rough weight in kg of one base unit (for mix ratios by weight); null = not by weight. */
@@ -148,6 +169,7 @@ export function useMaterials() {
   const bump = useBump();
   const [custom, setCustom] = useState<Material[]>([]);
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, MaterialEdit>>({});
   const [stock, setStock] = useState<Record<string, number> | undefined>(undefined);
   const key = `${live ? 0 : lastSync?.getTime() ?? 0}-${bump}`;
   useEffect(() => {
@@ -158,6 +180,7 @@ export function useMaterials() {
         if (!alive) return;
         setCustom(((d?.list as Material[]) ?? []).map((m) => ({ ...m, custom: true })));
         setPhotos((d?.photos as Record<string, string>) ?? {});
+        setEdits((d?.edits as Record<string, MaterialEdit>) ?? {});
       })
       .catch(() => {});
     backend.getDoc('meta', 'materialStock').then((d) => alive && setStock((d?.stock as Record<string, number>) ?? {})).catch(() => alive && setStock({}));
@@ -165,8 +188,13 @@ export function useMaterials() {
       alive = false;
     };
   }, [key]);
-  const materials = useMemo(() => [...BUILTIN_MATERIALS, ...custom].map((m) => (photos[m.id] ? { ...m, photoId: photos[m.id] } : m)), [custom, photos]);
-  return { materials, stock, custom };
+  const materials = useMemo(
+    () => [...BUILTIN_MATERIALS, ...custom].map((m) => ({ ...m, ...edits[m.id], ...(photos[m.id] ? { photoId: photos[m.id] } : {}) })),
+    [custom, photos, edits],
+  );
+  /** for pickers: hidden ones left out */
+  const active = useMemo(() => materials.filter((m) => !m.hidden), [materials]);
+  return { materials, active, stock, custom, edits };
 }
 
 export function usePurchases(enabled: boolean) {

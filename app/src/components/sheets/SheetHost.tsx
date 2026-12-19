@@ -55,7 +55,7 @@ export type SheetRequest =
   | { kind: 'purchase'; materialId?: string }
   | { kind: 'receive'; purchase: Purchase }
   | { kind: 'materialUse'; materialId?: string; mode?: MoveType }
-  | { kind: 'material' }
+  | { kind: 'material'; material?: Material }
   | { kind: 'materialPhoto'; material: Material }
   | { kind: 'recipe'; recipe?: Recipe; productId?: string }
   | { kind: 'prodUse'; use: ProdUse };
@@ -103,7 +103,7 @@ const TITLES: Record<SheetRequest['kind'], { hi: string; en: string }> = {
   production: { hi: 'स्टॉक एंट्री', en: 'Stock entry' },
   payment: { hi: 'भुगतान जोड़ें', en: 'Add payment' },
   expense: { hi: 'खर्च जोड़ें', en: 'Add expense' },
-  quicksale: { hi: 'तुरंत बिक्री (बैग से)', en: 'Quick sale (from a bag)' },
+  quicksale: { hi: 'तुरंत बिक्री', en: 'Quick sale' },
   settle: { hi: 'वापसी दर्ज करें', en: 'Settle' },
   user: { hi: 'यूज़र', en: 'User' },
   partner: { hi: 'साझेदार का नाम', en: 'Partner name' },
@@ -176,7 +176,7 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           {req.kind === 'purchase' ? <PurchaseSheet materialId={req.materialId} onDone={onClose} /> : null}
           {req.kind === 'receive' ? <ReceiveSheet purchase={req.purchase} onDone={onClose} /> : null}
           {req.kind === 'materialUse' ? <MaterialUseSheet materialId={req.materialId} mode={req.mode} onDone={onClose} /> : null}
-          {req.kind === 'material' ? <MaterialSheet onDone={onClose} /> : null}
+          {req.kind === 'material' ? <MaterialSheet material={req.material} onDone={onClose} /> : null}
           {req.kind === 'materialPhoto' ? <MaterialPhotoSheet material={req.material} onDone={onClose} /> : null}
           {req.kind === 'recipe' ? <RecipeSheet recipe={req.recipe} productId={req.productId} onDone={onClose} /> : null}
           {req.kind === 'prodUse' ? <ProdUseSheet use={req.use} onDone={onClose} /> : null}

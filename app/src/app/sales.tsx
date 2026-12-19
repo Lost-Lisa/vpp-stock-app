@@ -115,15 +115,15 @@ function CustomerCard({ sales }: { sales: Sale[] }) {
           ? sales
               .filter((s) => deliveredOf(s) < s.qty)
               .slice(0, 3)
-              .map((s) => <Button key={s.id} variant="secondary" hi={`भेजें ${productById(s.productId).nameHi}`} en={`Deliver ${productById(s.productId).nameEn}`} onPress={() => sheets.open({ kind: 'delivery', saleId: s.id })} style={styles.flex} />)
+              .map((s) => <Button key={s.id} variant="secondary" hi={`भेजें ${productById(s.productId).nameHi}`} en={`Deliver ${productById(s.productId).nameEn}`} onPress={() => sheets.open({ kind: 'delivery', saleId: s.id })} style={styles.footBtn} />)
           : null}
         {invoices.map((id) => (
-          <Button key={id} variant="secondary" hi="बिल PDF" en="Bill PDF" onPress={() => router.push({ pathname: '/invoice', params: { id } })} style={styles.flex} />
+          <Button key={id} variant="secondary" hi="बिल PDF" en="Bill PDF" onPress={() => router.push({ pathname: '/invoice', params: { id } })} style={styles.footBtn} />
         ))}
         {canWrite && !finished && owing > 0 && due !== undefined ? (
-          <Button variant="secondary" hi={`पैसा लें ${rupee(owing)}`} en={`Take payment ${rupee(owing)}`} onPress={() => sheets.open({ kind: 'payment', customer: first.customer, amount: owing })} style={styles.flex} />
+          <Button variant="secondary" hi={`पैसा लें ${rupee(owing)}`} en={`Take payment ${rupee(owing)}`} onPress={() => sheets.open({ kind: 'payment', customer: first.customer, amount: owing })} style={styles.footBtn} />
         ) : null}
-        {canWrite && !finished && allOut && owing <= 0 && due !== undefined ? <Button hi="पूरा करें" en="Finish" onPress={finish} disabled={submit.busy} style={styles.flex} /> : null}
+        {canWrite && !finished && allOut && owing <= 0 && due !== undefined ? <Button hi="पूरा करें" en="Finish" onPress={finish} disabled={submit.busy} style={styles.footBtn} /> : null}
       </View>
     </Card>
   );
@@ -263,7 +263,7 @@ function AddSaleForm() {
           }}
         />
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="मोबाइल · Phone" value={phone} onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))} keyboardType="phone-pad" placeholder="98XXXXXXXX" />
           </View>
         </View>
@@ -275,7 +275,7 @@ function AddSaleForm() {
           options={PRODUCTS.map((p) => ({ value: p.id, label: `${p.nameHi} · ${p.nameEn}`, sub: `स्टॉक ${groupIN(stockOf(data, p.id))}` }))}
         />
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField
               label={`मात्रा · Quantity (${product.unit})`}
               value={qty}
@@ -288,7 +288,7 @@ function AddSaleForm() {
               error={errors.qty}
             />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField
               label={product.rateUnit === 'per1000' ? 'रेट प्रति हज़ार · Rate /1000' : 'रेट प्रति नग · Rate /pc'}
               value={rateEdit ?? (rateN ? String(rateN) : '')}
@@ -304,10 +304,10 @@ function AddSaleForm() {
           </View>
         </View>
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="खेप · Loads / trips" value={trips} onChangeText={(t) => { setTrips(t); }} numeric />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="भाड़ा · Delivery fee (₹)" value={fee ?? String(feeN || '')} onChangeText={setFee} numeric placeholder="0" />
           </View>
         </View>
@@ -326,10 +326,10 @@ function AddSaleForm() {
           </View>
         </View>
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="अभी मिला · Received now" value={received} onChangeText={(t) => { setReceived(t); clear('received'); }} numeric error={errors.received} />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField
               label="अभी भेजा · Loaded now"
               value={deliverNow ?? (qtyN ? String(deliverN) : '')}
@@ -492,10 +492,10 @@ function BillForm() {
           }}
         />
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="मोबाइल · Phone" value={phone} onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))} keyboardType="phone-pad" />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField
               label={kind === 'b2b' ? 'ग्राहक GSTIN · Buyer GSTIN' : 'GSTIN (अगर हो) · if any'}
               value={gstin}
@@ -533,10 +533,10 @@ function BillForm() {
                 options={PRODUCTS.map((x) => ({ value: x.id, label: `${x.nameHi} · ${x.nameEn}`, sub: `स्टॉक ${groupIN(stockOf(data, x.id))} · बैग ${groupIN(bagged[x.id] ?? 0)}` }))}
               />
               <View style={styles.twoCol}>
-                <View style={styles.flex}>
+                <View style={styles.col}>
                   <TextField label={`मात्रा · Qty (${p.unit})`} value={l.qty} onChangeText={(t) => setLine(l.key, { qty: t })} numeric />
                 </View>
-                <View style={styles.flex}>
+                <View style={styles.col}>
                   <TextField
                     label={`${p.rateUnit === 'per1000' ? 'रेट /1000' : 'रेट /pc'} · ${kind === 'b2b' ? 'GST अलग' : 'GST सहित'}`}
                     value={l.rate ?? String(rateOf(l) || '')}
@@ -569,10 +569,10 @@ function BillForm() {
         <Button variant="secondary" hi="+ और माल" en="+ Add item" onPress={() => setLines((ls) => [...ls, newLine(PRODUCTS[0]?.id ?? '')])} />
 
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="भाड़ा · Delivery fee (₹)" value={fee} onChangeText={setFee} numeric placeholder="0" />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="GST %" value={gstRate ?? String(settings.gstRate)} onChangeText={setGstRate} numeric />
           </View>
         </View>
@@ -612,10 +612,10 @@ function BillForm() {
         </View>
 
         <View style={styles.twoCol}>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="अभी मिला · Received now" value={received} onChangeText={setReceived} numeric />
           </View>
-          <View style={styles.flex}>
+          <View style={styles.col}>
             <TextField label="खेप · Trips" value={trips} onChangeText={setTrips} numeric />
           </View>
         </View>
@@ -827,15 +827,16 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   section: { marginTop: 24 },
   cardGap: { marginTop: 12 },
-  sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  sectionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' },
   heroLbl: { color: colors.lime },
   heroRow: { flexDirection: 'row', gap: 16, marginTop: 16 },
   balanceChit: { paddingTop: 8, paddingBottom: 8, paddingHorizontal: 12, marginTop: 4 },
   statValue: { marginTop: 4 },
   statSmall: { fontSize: 20, lineHeight: 28 },
   orderHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingTop: 16 },
-  threeCol: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 16 },
-  orderFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingBottom: 16 },
+  threeCol: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 16 },
+  orderFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 16, paddingBottom: 16 },
+  footBtn: { flexGrow: 1, flexBasis: 130 },
   smallChit: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.md },
   smallChitText: { fontFamily: type.chip.fontFamily, fontSize: 12, lineHeight: 18, color: colors.cream },
   formCard: { paddingVertical: 18, paddingHorizontal: 16 },
@@ -843,7 +844,9 @@ const styles = StyleSheet.create({
   wrapRow: { flexWrap: 'wrap' },
   billLine: { gap: 10, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   form: { marginTop: 16, gap: 14 },
-  twoCol: { flexDirection: 'row', gap: 12 },
+  twoCol: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  /** half width on wide screens, full width on a phone */
+  col: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
   totalBox: {
     gap: 4,
     backgroundColor: colors.muted,
@@ -852,7 +855,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   balanceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  vehicleChips: { flexDirection: 'row', gap: 8 },
+  vehicleChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   customerChips: { gap: 8, paddingTop: 12 },
   ledgerHead: { paddingHorizontal: 16, paddingTop: 16 },
   entryRule: { height: 1, backgroundColor: colors.border },

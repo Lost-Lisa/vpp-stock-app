@@ -179,7 +179,8 @@ service cloud.firestore {
     // materials the admin added besides the built-in list
     match /meta/materials {
       allow read: if active();
-      allow create, update: if admin() && d().keys().hasOnly(['list', 'photos'])
+      allow create, update: if admin() && d().keys().hasOnly(['list', 'photos', 'edits'])
+        && (!('edits' in d()) || (d().edits is map && d().edits.size() <= 80))
         && (!('list' in d()) || (d().list is list && d().list.size() <= 40))
         && (!('photos' in d()) || (d().photos is map && d().photos.size() <= 60));
     }

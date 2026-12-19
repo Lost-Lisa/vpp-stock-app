@@ -119,7 +119,7 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
           <View key={r.key} style={styles.row}>
             <View style={styles.rowHead}>
               <View style={styles.flex}>
-                <SelectField label="माल · Material" value={r.materialId} onChange={(v) => setRow(r.key, { materialId: v, size: '', unit: materials.find((x) => x.id === v)?.unit ?? 'kg' })} options={materials.map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+                <SelectField label="माल · Material" value={r.materialId} onChange={(v) => setRow(r.key, { materialId: v, size: '', unit: materials.find((x) => x.id === v)?.unit ?? 'kg' })} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
               </View>
               <Pressable onPress={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} accessibilityRole="button" accessibilityLabel="Remove" hitSlop={10} style={styles.remove}>
                 <Icon name="trash" size={18} color={colors.destructive} />
