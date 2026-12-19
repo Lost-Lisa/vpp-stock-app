@@ -1,4 +1,4 @@
-// "VPP Lite": opens https://vpp-stock.web.app full screen in Chrome (Trusted Web
+// "VPP Lite": opens https://vpp-15cef.web.app full screen in Chrome (Trusted Web
 // Activity). Nothing else is inside: no data, no secrets. Caching and offline use come from the
 // website itself (its service worker keeps the app files, Firestore keeps the data in the browser).
 plugins {

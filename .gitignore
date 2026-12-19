@@ -5,3 +5,8 @@ impl/
 *.db
 .firebase
 *-debug.log
+
+# Private keys (service account JSON etc.): never commit
+secrests/
+secrets/
+*service-account*.json

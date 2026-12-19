@@ -2,12 +2,12 @@
 // firestore.rules). Fill these from Firebase console → Project settings → Your apps → Web app
 // (README step 1). While apiKey is empty the app runs in demo mode (data kept in this browser).
 export const firebaseConfig = {
-  apiKey: '',
-  authDomain: 'vpp-stock.firebaseapp.com',
-  projectId: 'vpp-stock',
-  storageBucket: 'vpp-stock.firebasestorage.app',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyBHmov7JCCV6eM-SK5XA6uO3uPnjaG-erE',
+  authDomain: 'vpp-15cef.firebaseapp.com',
+  projectId: 'vpp-15cef',
+  storageBucket: 'vpp-15cef.firebasestorage.app',
+  messagingSenderId: '600940493623',
+  appId: '1:600940493623:web:1f0fa4c0d94516e65678b2',
 };
 
 /** False until the Firebase web config above is filled in. */

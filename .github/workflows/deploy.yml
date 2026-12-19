@@ -29,7 +29,7 @@ permissions:
   actions: read
 
 env:
-  PROJECT: ${{ vars.FIREBASE_PROJECT || 'vpp-stock' }}
+  PROJECT: ${{ vars.FIREBASE_PROJECT || 'vpp-15cef' }}
 
 jobs:
   web:

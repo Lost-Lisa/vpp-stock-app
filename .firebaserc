@@ -1,15 +1,15 @@
 {
   "projects": {
-    "default": "vpp-stock"
+    "default": "vpp-15cef"
   },
   "targets": {
-    "vpp-stock": {
+    "vpp-15cef": {
       "hosting": {
         "classic": [
-          "vpp-stock"
+          "vpp-15cef"
         ],
         "vivid": [
-          "vpp-stock-vivid"
+          "vpp-15cef-vivid"
         ]
       }
     }

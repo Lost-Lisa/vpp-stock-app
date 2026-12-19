@@ -2,7 +2,7 @@
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
-initializeApp({ credential: applicationDefault(), projectId: process.env.PROJECT || 'vpp-stock' });
+initializeApp({ credential: applicationDefault(), projectId: process.env.PROJECT || 'vpp-15cef' });
 const db = getFirestore();
 try {
   const meta = await db.doc('meta/app').get();

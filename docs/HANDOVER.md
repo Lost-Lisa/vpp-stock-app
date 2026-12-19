@@ -20,8 +20,9 @@ was set up for an injection moulding firm.
   `com.virendraplastic.stock` and `com.virendraplastic.stock.lite`.
 
 ## Firebase
-`app/src/config/firebase.ts` holds the web config. While `apiKey` is empty the app always runs in demo
-mode (data in the browser only). See README step 1.
+Project `vpp-15cef` (number 600940493623), web app "VPP Stock". `app/src/config/firebase.ts` holds its
+web config. While `apiKey` is empty the app always runs in demo mode (data in the browser only). Sites:
+`https://vpp-15cef.web.app` and `https://vpp-15cef-vivid.web.app`.
 
 ## Features (unchanged from the original)
 Production (1st/2nd half by time), stock add / reject, sales with deliveries and drivers, payments, dues,
