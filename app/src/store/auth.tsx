@@ -2,7 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_SCHEMA, HALF_CUTOFF_HOUR } from '../config/firebase';
 import { AppError, AuthInfo, liveBackend as backend, cleanUsername, errorText, SERVER_TIME } from '../lib/backend';
-import { BUILTIN_PRODUCTS, DEFAULT_PARTNERS, GROUPS } from './catalog';
+import { BUILTIN_GROUPS, BUILTIN_PRODUCTS, DEFAULT_PARTNERS, GROUPS } from './catalog';
 import { runMigrations, topUpCatalog } from './migrations';
 import { AppMeta, Member, PermKey } from './types';
 
@@ -164,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         { kind: 'set', col: 'meta', id: 'partnerTotals', data: { partners: {}, since: today } },
         { kind: 'set', col: 'meta', id: 'money', data: { sold: 0, paid: 0, since: today } },
         { kind: 'set', col: 'meta', id: 'prices', data: { prices: Object.fromEntries(BUILTIN_PRODUCTS.filter((p) => p.defaultRate).map((p) => [p.id, p.defaultRate])), deliveryFee: 0 } },
-        { kind: 'set', col: 'meta', id: 'catalog', data: { products: JSON.parse(JSON.stringify(BUILTIN_PRODUCTS)), updatedAt: SERVER_TIME } },
+        { kind: 'set', col: 'meta', id: 'catalog', data: { products: JSON.parse(JSON.stringify(BUILTIN_PRODUCTS)), groups: JSON.parse(JSON.stringify(BUILTIN_GROUPS)), updatedAt: SERVER_TIME } },
         ...DEFAULT_PARTNERS.map((p) => ({ kind: 'set' as const, col: 'partners', id: p.id, data: { nameHi: p.nameHi, roleHi: p.roleHi, roleEn: p.roleEn } })),
       ]);
       const timeout = new Promise<never>((_, reject) =>

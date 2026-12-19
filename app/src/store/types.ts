@@ -28,6 +28,44 @@ export interface Product {
   photoId?: string;
   /** hidden products keep their history but leave lists and pickers */
   hidden?: boolean;
+  /** group it belongs to (e.g. "Mug 1L"); each colour is one product in the group (schema 4) */
+  groupId?: string;
+  /** quality batch inside the group; missing = the group's standard batch */
+  batchId?: string;
+}
+
+/** Quality of a batch: the label shown on stock, price list and products. */
+export type BatchQuality = 'standard' | 'premium' | 'economy' | 'other';
+
+/**
+ * A quality grade inside a group, e.g. Standard (normal PP), Premium (virgin PP), Economy (with
+ * regrind). Every colour of the group is in one batch; the batch rate is the sale rate of all its
+ * colours. The rate itself lives in meta/prices per product, so older apps keep working.
+ */
+export interface Batch {
+  id: string;
+  name: string;
+  nameHi?: string;
+  quality: BatchQuality;
+  /** material it is made from (raw material id, e.g. pp, hdpe, regrind) */
+  materialId?: string;
+  materialSize?: string;
+  note?: string;
+  /** the group's normal batch: new colours join it and a group rate update applies to it */
+  standard?: boolean;
+}
+
+/** Products that are the same item in different colours ("Mug 1L" → Red, Blue, Green …). */
+export interface ProductGroup {
+  id: string;
+  nameHi: string;
+  nameEn: string;
+  category: ProductCategory;
+  batches: Batch[];
+  /** planned output per working day, all colours together (order planning); 0/missing = use history */
+  dailyCapacity?: number;
+  /** pieces one bag holds (packing production into tagged bags) */
+  bagSize?: number;
 }
 
 export type Via =
@@ -80,9 +118,20 @@ export interface Sale extends Stamp {
   vehicle: Vehicle;
   trips: number;
   status: SaleStatus;
+  /** closed by Finish: delivered in full and paid (from the customer's payments) */
+  finished?: boolean;
+  geo?: { lat: number; lon: number };
   driverId?: string;
   driver?: string;
   challanNo?: string;
+  /** billed sales (schema 4+): B2B / B2C, GST and the invoice the line belongs to */
+  type?: 'b2b' | 'b2c';
+  gstRate?: number;
+  taxable?: number;
+  tax?: number;
+  invoiceId?: string;
+  invoiceNo?: string;
+  orderId?: string;
 }
 
 /** One load sent against an order. */
@@ -211,6 +260,8 @@ export interface AppData {
   meta: AppMeta | null;
   /** meta/catalog (null = not in the database yet → built-in list) */
   catalog: Product[] | null;
+  /** meta/catalog.groups (null = not saved yet → worked out from the product names) */
+  groups: ProductGroup[] | null;
   /** changes when an admin resets data; phones then drop their saved lists */
   resetAt?: string;
   totals: Totals;

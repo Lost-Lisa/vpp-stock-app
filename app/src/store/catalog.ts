@@ -1,4 +1,4 @@
-import { ExpenseCategory, GroupId, PayMode, PermKey, Perms, Product, ProductCategory, ProductId, RejectReason, Vehicle } from './types';
+import { Batch, BatchQuality, ExpenseCategory, GroupId, PayMode, PermKey, Perms, Product, ProductCategory, ProductGroup, ProductId, RejectReason, Vehicle } from './types';
 
 /** Colours a product can come in (the drawing on the product uses `hex`). */
 export const COLOURS: { id: string; hi: string; en: string; hex: string }[] = [
@@ -15,6 +15,9 @@ export const COLOURS: { id: string; hi: string; en: string; hex: string }[] = [
 ];
 export const colourById = (id?: string) => COLOURS.find((c) => c.id === id);
 
+/** Id of the standard batch every group starts with. */
+export const STD = 'std';
+
 const mug = (c: string, hi: string, en: string): Product => ({
   id: `mug-1l-${c}`,
   nameHi: `मग 1 लीटर ${hi}`,
@@ -27,6 +30,8 @@ const mug = (c: string, hi: string, en: string): Product => ({
   lowStockAt: 200,
   rateUnit: 'perPiece',
   defaultRate: 0,
+  groupId: 'g-mug-1l',
+  batchId: STD,
 });
 const cap = (c: string, hi: string, en: string): Product => ({
   id: `cap-96-${c}`,
@@ -40,6 +45,8 @@ const cap = (c: string, hi: string, en: string): Product => ({
   lowStockAt: 1000,
   rateUnit: 'perPiece',
   defaultRate: 0,
+  groupId: 'g-cap-96',
+  batchId: STD,
 });
 
 // VPP – Virendra Plastic Products. Every colour is its own product, so each colour has its own stock.
@@ -67,11 +74,18 @@ export const ADDED_LATER: ProductId[] = [];
 let all: Product[] = BUILTIN_PRODUCTS.slice();
 /** Products shown in lists and pickers (not hidden). Updated in place when the catalog loads. */
 export const PRODUCTS: Product[] = all.filter((p) => !p.hidden);
+/** Groups (Mug 1L, 96 Cap …) with their batches. Updated in place when the catalog loads. */
+export const PRODUCT_GROUPS: ProductGroup[] = [];
+const groupOfId = new Map<ProductId, string>();
 
 /** Called by the store whenever meta/catalog is read. */
-export function setCatalog(list: Product[] | null): void {
+export function setCatalog(list: Product[] | null, groups?: ProductGroup[] | null): void {
   all = list && list.length ? list : BUILTIN_PRODUCTS.slice();
   PRODUCTS.splice(0, PRODUCTS.length, ...all.filter((p) => !p.hidden));
+  const g = resolveGroups(all, groups ?? null);
+  PRODUCT_GROUPS.splice(0, PRODUCT_GROUPS.length, ...g.groups);
+  groupOfId.clear();
+  for (const [k, v] of g.byProduct) groupOfId.set(k, v);
 }
 /** Every product including hidden ones (admin product list). */
 export const allProducts = (): Product[] => all;
@@ -93,6 +107,98 @@ export const productById = (id: ProductId): Product =>
   };
 
 export const categoryOf = (p: Product): ProductCategory => p.category ?? 'other';
+
+// ---- groups and batches ----
+
+/** Name without its colour word: "Mug 1L Red" → "Mug 1L". */
+export const baseName = (name: string, colour?: string) => {
+  const c = colourById(colour);
+  if (!c) return name.trim();
+  return name.replace(new RegExp(`\\s*(${c.hi}|${c.en})\\s*$`, 'i'), '').trim();
+};
+
+const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
+
+export const QUALITIES: { id: BatchQuality; hi: string; en: string }[] = [
+  { id: 'standard', hi: 'स्टैंडर्ड', en: 'Standard' },
+  { id: 'premium', hi: 'प्रीमियम', en: 'Premium' },
+  { id: 'economy', hi: 'इकॉनमी', en: 'Economy' },
+  { id: 'other', hi: 'अन्य', en: 'Other' },
+];
+export const qualityLabel = (q?: BatchQuality) => QUALITIES.find((x) => x.id === q) ?? QUALITIES[0];
+
+/** The batch a new group starts with: normal material, standard quality. */
+export const standardBatch = (category: ProductCategory): Batch => ({
+  id: STD,
+  name: 'Standard',
+  nameHi: 'स्टैंडर्ड',
+  quality: 'standard',
+  materialId: category === 'other' ? undefined : 'pp',
+  standard: true,
+});
+
+export const BUILTIN_GROUPS: ProductGroup[] = [
+  { id: 'g-mug-1l', nameHi: 'मग 1 लीटर', nameEn: 'Mug 1L', category: 'mug', batches: [standardBatch('mug')] },
+  { id: 'g-cap-96', nameHi: '96 ढक्कन', nameEn: '96 Cap', category: 'cap', batches: [standardBatch('cap')] },
+];
+
+/**
+ * Groups for a product list. Saved groups come first; a product without a (known) group joins the
+ * group with the same name minus colour, or starts its own. Works on databases saved before groups
+ * existed, so nothing has to be written for the app to show groups.
+ */
+export function resolveGroups(list: Product[], saved: ProductGroup[] | null): { groups: ProductGroup[]; byProduct: Map<ProductId, string> } {
+  const groups: ProductGroup[] = (saved && saved.length ? saved : BUILTIN_GROUPS).map((g) => ({ ...g, batches: g.batches?.length ? g.batches : [standardBatch(g.category)] }));
+  const byProduct = new Map<ProductId, string>();
+  for (const p of list) {
+    let g = p.groupId ? groups.find((x) => x.id === p.groupId) : undefined;
+    if (!g) {
+      const en = baseName(p.nameEn, p.colour);
+      const cat = categoryOf(p);
+      g = groups.find((x) => x.category === cat && x.nameEn.toLowerCase() === en.toLowerCase());
+      if (!g) {
+        let id = p.groupId ?? `g-${slug(en)}`;
+        while (groups.some((x) => x.id === id)) id = `${id}-x`;
+        g = { id, nameHi: baseName(p.nameHi, p.colour), nameEn: en, category: cat, batches: [standardBatch(cat)] };
+        groups.push(g);
+      }
+    }
+    byProduct.set(p.id, g.id);
+  }
+  return { groups, byProduct };
+}
+
+export const productGroupById = (id?: string): ProductGroup | undefined => PRODUCT_GROUPS.find((g) => g.id === id);
+
+/** The group a product is in (always found once the catalog is loaded). */
+export const groupOf = (p: Product | ProductId): ProductGroup => {
+  const prod = typeof p === 'string' ? productById(p) : p;
+  const g = productGroupById(groupOfId.get(prod.id) ?? prod.groupId);
+  if (g) return g;
+  const cat = categoryOf(prod);
+  return { id: `g-${prod.id}`, nameHi: baseName(prod.nameHi, prod.colour), nameEn: baseName(prod.nameEn, prod.colour), category: cat, batches: [standardBatch(cat)] };
+};
+
+export const standardOf = (g: ProductGroup): Batch => g.batches.find((b) => b.standard) ?? g.batches[0] ?? standardBatch(g.category);
+
+/** The batch a product is in (its group's standard batch when not set or no longer there). */
+export const batchOf = (p: Product | ProductId): Batch => {
+  const prod = typeof p === 'string' ? productById(p) : p;
+  const g = groupOf(prod);
+  return g.batches.find((b) => b.id === prod.batchId) ?? standardOf(g);
+};
+
+/** Colours (products) of a group, in catalog order. */
+export const productsInGroup = (groupId: string, includeHidden = false): Product[] =>
+  (includeHidden ? all : PRODUCTS).filter((p) => groupOfId.get(p.id) === groupId);
+
+/** Groups that have at least one visible product, with those products. */
+export const visibleGroups = (): { group: ProductGroup; products: Product[] }[] =>
+  PRODUCT_GROUPS.map((group) => ({ group, products: productsInGroup(group.id) })).filter((x) => x.products.length > 0);
+
+/** Products of one batch of a group (the standard batch also takes products with no batch set). */
+export const productsInBatch = (g: ProductGroup, batchId: string, includeHidden = false): Product[] =>
+  productsInGroup(g.id, includeHidden).filter((p) => batchOf(p).id === batchId);
 
 export const PRODUCT_CATEGORIES: { id: ProductCategory; hi: string; en: string }[] = [
   { id: 'mug', hi: 'मग', en: 'Mugs' },
@@ -165,3 +271,23 @@ export const DEFAULT_PARTNERS = [
   { id: 'p-owner', nameHi: 'मालिक', roleHi: 'मालिक', roleEn: 'Owner' },
   { id: 'p-partner', nameHi: 'साझेदार', roleHi: 'साझेदार', roleEn: 'Partner' },
 ];
+
+// start with the built-in list until the database's catalog is read
+setCatalog(null);
+
+/**
+ * Current rate of a batch: the rate most of its colours have (they are kept equal; a colour added
+ * later or changed by an older app may differ). `mixed` = not all colours have it.
+ */
+export function batchRateOf(prices: Partial<Record<ProductId, number>>, g: ProductGroup, batchId: string): { rate: number; mixed: boolean } {
+  const ps = productsInBatch(g, batchId);
+  const count = new Map<number, number>();
+  for (const p of ps) {
+    const r = prices[p.id] ?? p.defaultRate ?? 0;
+    count.set(r, (count.get(r) ?? 0) + 1);
+  }
+  let rate = 0;
+  let n = 0;
+  for (const [r, c] of count) if (c > n || (c === n && r > rate)) [rate, n] = [r, c];
+  return { rate, mixed: count.size > 1 };
+}

@@ -2,6 +2,8 @@
 // Content comes from public/showcase (admin edits it: More → Showcase page). Nothing here is
 // invented: quality / test results appear only when the admin has entered them.
 import { useRouter } from 'expo-router';
+import { BrandLogo } from '../components/BrandLogo';
+import { VIVID } from '../theme/design';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -64,13 +66,26 @@ export default function ShowcaseScreen() {
             <View style={styles.flex} />
             <LangSwitch compact />
           </View>
-          <View style={styles.logo}>
-            <Text style={styles.logoText}>{BRAND.letter}</Text>
-          </View>
+          {VIVID ? (
+            <View style={styles.logo}>
+              <Text style={styles.logoText}>{BRAND.letter}</Text>
+            </View>
+          ) : (
+            <BrandLogo size={84} radius={22} style={{ marginBottom: 12 }} />
+          )}
           <Text style={styles.title}>{BRAND.name}</Text>
           <Text style={styles.tagline}>
-            {s?.about || bi(BRAND.about.hi, BRAND.about.en)}
+            {s?.about || (VIVID ? bi(BRAND.about.hi, BRAND.about.en) : bi(BRAND.tagline.hi, BRAND.tagline.en))}
           </Text>
+          {VIVID ? null : (
+            <View style={styles.ranges}>
+              {BRAND.ranges.map((r) => (
+                <View key={r.en} style={styles.range}>
+                  <Text style={styles.rangeText}>{bi(r.hi, r.en)}</Text>
+                </View>
+              ))}
+            </View>
+          )}
         </View>
       </View>
 
@@ -116,7 +131,29 @@ export default function ShowcaseScreen() {
           })}
         </View>
 
-        {s?.phone || s?.address ? (
+        {!VIVID ? (
+          <>
+            <Text style={[type.h2, styles.h]}>{bi('संपर्क करें', 'Contact us')}</Text>
+            <Card style={styles.contact}>
+              {BRAND.contact.people.map((c) => (
+                <Pressable key={c.phone} onPress={() => Linking.openURL(`tel:${c.phone.replace(/\s/g, '')}`)} style={styles.contactRow} accessibilityRole="link">
+                  <Icon name="phone" size={20} color={colors.primary} />
+                  <Text style={[type.bodySemi, styles.flex]}>{c.name}</Text>
+                  <Text style={type.bodySemi}>{c.phone}</Text>
+                </Pressable>
+              ))}
+              <Pressable onPress={() => Linking.openURL(`mailto:${BRAND.contact.email}`)} style={styles.contactRow} accessibilityRole="link">
+                <Icon name="receipt" size={20} color={colors.primary} />
+                <Text style={[type.body, styles.flex]}>{BRAND.contact.email}</Text>
+              </Pressable>
+              <Pressable onPress={() => Linking.openURL(BRAND.contact.map)} style={styles.contactRow} accessibilityRole="link">
+                <Icon name="map-pin" size={20} color={colors.primary} />
+                <Text style={[type.body, styles.flex]}>{s?.address || BRAND.contact.address}</Text>
+                <Text style={[type.chip, { color: colors.primary }]}>{bi('नक्शा', 'Map')}</Text>
+              </Pressable>
+            </Card>
+          </>
+        ) : s?.phone || s?.address ? (
           <>
             <Text style={[type.h2, styles.h]}>{bi('संपर्क करें', 'Contact us')}</Text>
             <Card style={styles.contact}>
@@ -153,6 +190,9 @@ const styles = StyleSheet.create({
   logoText: { fontSize: 30, fontWeight: '900', color: colors.primary },
   title: { ...type.hTitle, color: colors.cream },
   tagline: { ...type.body, color: colors.cream78, marginTop: 6 },
+  ranges: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  range: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.12)' },
+  rangeText: { ...type.chip, color: colors.cream },
   h: { marginTop: 24, marginBottom: 10 },
   certs: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   cert: { width: '100%', gap: 6 },

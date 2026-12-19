@@ -24,6 +24,8 @@ interface TextFieldProps {
   maxLength?: number;
   editable?: boolean;
   hint?: string;
+  /** Enter / Go key (barcode scanners type the code then Enter) */
+  onSubmit?: () => void;
 }
 
 export function TextField({
@@ -39,6 +41,7 @@ export function TextField({
   maxLength,
   editable = true,
   hint,
+  onSubmit,
 }: TextFieldProps) {
   const { tr } = useLang();
   const [height, setHeight] = useState(54);
@@ -55,6 +58,8 @@ export function TextField({
         multiline={multiline}
         maxLength={maxLength}
         editable={editable}
+        onSubmitEditing={onSubmit}
+        blurOnSubmit={onSubmit ? false : undefined}
         onContentSizeChange={
           multiline
             ? (e) => {

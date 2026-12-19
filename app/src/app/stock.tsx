@@ -1,9 +1,10 @@
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon } from '../components/Icon';
-import { StockMeter } from '../components/StockMeter';
-import { ProductArt } from '../components/ProductArt';
-import { ProductPhoto } from '../components/ProductPhoto';
+import { StockMeter, stockState } from '../components/StockMeter';
+import { ColourArt, tint } from '../components/ProductArt';
+import { QualityTag } from '../components/QualityTag';
 import { VIVID } from '../theme/design';
 import { VividStock } from '../components/vivid/VividStock';
 import { useSheets } from '../components/sheets/SheetHost';
@@ -12,12 +13,14 @@ import { Text } from '../components/Text';
 import { WaBadge } from '../components/Glyphs';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { Card, Chip, EmptyNote, FadeIn } from '../components/ui';
+import { Button, Card, Chip, EmptyNote, FadeIn } from '../components/ui';
 import { groupIN, timeLabel } from '../lib/format';
-import { categoryOf, halfLabel, PRODUCTS, productById, REJECT_REASONS } from '../store/catalog';
+import { useBi } from '../lib/lang';
+import { bagId, useBags } from '../store/bags';
+import { batchOf, colourById, halfLabel, PRODUCTS, productById, REJECT_REASONS, visibleGroups } from '../store/catalog';
 import { isLow, movementsFor, stockOf, todayFlow } from '../store/selectors';
 import { useNow, useStore } from '../store/store';
-import { Movement, ProductId } from '../store/types';
+import { Movement, Product, ProductGroup, ProductId } from '../store/types';
 import { colors, radius, type } from '../theme/tokens';
 
 function movementRow(m: Movement) {
@@ -60,82 +63,191 @@ function FlowStat({ label, value, color }: { label: string; value: string; color
   );
 }
 
-function ProductCard({ productId, delay }: { productId: ProductId; delay: number }) {
+/** One colour's stock, today's flow and history (used inside a group card). */
+/** "3 bags: 002 004 005 · 30 loose" — opens the Bags screen for this colour. */
+function BagLine({ productId, qty }: { productId: ProductId; qty: number }) {
+  const bi = useBi();
+  const router = useRouter();
+  const { bags } = useBags();
+  if (!bags) return null;
+  const mine = bags.filter((b) => b.status === 'filled' && b.productId === productId);
+  const empty = bags.filter((b) => b.status === 'empty').length;
+  const inBags = mine.reduce((s, b) => s + b.qty, 0);
+  const loose = Math.max(0, qty - inBags);
+  return (
+    <Pressable onPress={() => router.push(`/bags?product=${productId}`)} accessibilityRole="button" style={styles.bagLine}>
+      <Icon name="barcode" size={18} color={colors.primary} />
+      <View style={styles.flex}>
+        <Text style={type.bodySemi} numberOfLines={1}>
+          {mine.length ? bi(`${mine.length} बैग: ${mine.map((b) => bagId(b.no)).join(' ')}`, `${mine.length} bag${mine.length === 1 ? '' : 's'}: ${mine.map((b) => bagId(b.no)).join(' ')}`) : bi('किसी बैग में नहीं', 'Not in any bag')}
+        </Text>
+        <Text style={type.small}>{bi(`बैग में ${groupIN(inBags)} · खुले ${groupIN(loose)} · ${empty} खाली बैग`, `${groupIN(inBags)} in bags · ${groupIN(loose)} loose · ${empty} empty bag${empty === 1 ? '' : 's'}`)}</Text>
+      </View>
+      <Icon name="caret-right" size={16} color={colors.mutedForeground} />
+    </Pressable>
+  );
+}
+
+function ColourDetail({ productId }: { productId: ProductId }) {
   const { data } = useStore();
   const now = useNow();
   const product = productById(productId);
+  const batch = batchOf(product);
   const qty = stockOf(data, productId);
   const flow = todayFlow(data, productId, now);
   const history = movementsFor(data, productId, 4);
   const tap = useTapStock()(productId);
   const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.detail}>
+      <View style={styles.productRow}>
+        <View style={styles.flex}>
+          <Text style={type.bodyBold}>{product.nameHi}</Text>
+          <Text style={type.small}>{product.nameEn}</Text>
+          <View style={styles.tagRow}>
+            <QualityTag quality={batch.quality} label={batch.name} />
+          </View>
+        </View>
+        <View style={styles.right}>
+          <Text style={styles.qty}>{groupIN(qty)}</Text>
+          <Text style={type.small}>{product.unit}</Text>
+        </View>
+      </View>
+      <StockMeter productId={productId} qty={qty} />
+      {flow.produced || flow.sold || flow.rejected || flow.added ? (
+        <View style={styles.statRow}>
+          <FlowStat label="उत्पादन आज" value={`+${groupIN(flow.produced + flow.added)}`} color={colors.success} />
+          <FlowStat label="बिक्री आज" value={`−${groupIN(flow.sold)}`} />
+          <FlowStat label="रिजेक्ट" value={groupIN(flow.rejected)} color={flow.rejected ? colors.destructive : undefined} />
+        </View>
+      ) : null}
+      <BagLine productId={productId} qty={qty} />
+      {tap ? <Button variant="secondary" hi="स्टॉक जोड़ें / रिजेक्ट" en="Add stock / reject" onPress={tap} style={styles.gapTop} /> : null}
+      {history.length ? (
+        <>
+          <Pressable onPress={() => setOpen(!open)} style={styles.histToggle} accessibilityRole="button">
+            <Text style={styles.histTitle}>चाल · Movement history</Text>
+            <Icon name={open ? 'minus' : 'plus'} size={16} color={colors.primary} />
+          </Pressable>
+          {open
+            ? history.map((m) => {
+                const row = movementRow(m);
+                return (
+                  <View key={m.id} style={styles.historyRow}>
+                    <Text style={[type.num, styles.qtyCol, { color: row.color }]}>{`${row.sign}${groupIN(m.qty)}`}</Text>
+                    <View style={styles.flex}>
+                      <Text style={type.body}>{row.title}</Text>
+                      <Text style={type.small}>{row.sub}</Text>
+                    </View>
+                    {m.via.channel === 'whatsapp' ? <WaBadge /> : null}
+                  </View>
+                );
+              })
+            : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
 
+/** Colour dot with its stock under it; the selected one gets a ring. */
+function Swatch({ p, qty, on, onPress }: { p: Product; qty: number; on: boolean; onPress: () => void }) {
+  const c = colourById(p.colour);
+  const state = stockState(p.id, qty);
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${p.nameEn} ${qty}`} style={({ pressed }) => [styles.sw, pressed && styles.swPressed]}>
+      <View style={[styles.swRing, on && { borderColor: c?.hex ?? colors.primary }]}>
+        <View style={[styles.swDot, { backgroundColor: c?.hex ?? colors.faint }]}>
+          {state !== 'ok' ? <View style={[styles.swFlag, { backgroundColor: state === 'out' ? colors.destructive : colors.warning }]} /> : null}
+        </View>
+      </View>
+      <Text style={[type.chip, styles.swQty, on && { color: colors.foreground }]} numberOfLines={1}>{groupIN(qty)}</Text>
+      <Text style={[type.small, styles.swName]} numberOfLines={1}>{c?.hi ?? p.nameHi}</Text>
+    </Pressable>
+  );
+}
+
+/** A group (e.g. Mug 1L): total, colour picker, and the chosen colour's stock — or all colours. */
+function GroupCard({ group, products, delay, onlyLow }: { group: ProductGroup; products: Product[]; delay: number; onlyLow: boolean }) {
+  const bi = useBi();
+  const { data } = useStore();
+  const [sel, setSel] = useState<ProductId | 'all'>('all');
+  const shown = onlyLow ? products.filter((p) => isLow(data, p.id)) : products;
+  const total = products.reduce((s, p) => s + stockOf(data, p.id), 0);
+  const low = products.filter((p) => isLow(data, p.id)).length;
+  const selected = sel === 'all' ? undefined : products.find((p) => p.id === sel);
+  const artColour = selected?.colour ?? shown[0]?.colour ?? products[0]?.colour;
+  const max = Math.max(1, ...shown.map((p) => stockOf(data, p.id)));
+  const batches = group.batches.filter((b) => products.some((p) => batchOf(p).id === b.id));
   return (
     <FadeIn delay={delay}>
-      <Card style={styles.cardGap}>
-        <Tap onPress={tap} label={`${product.nameEn} update stock`}>
-          <View style={styles.productRow}>
-            {VIVID ? (
-              <View style={styles.artBox}>
-                <ProductArt productId={productId} size={68} />
+      <Card style={styles.groupCard}>
+        <View style={styles.groupHead}>
+          <View style={[styles.artStage, { backgroundColor: tint(colourById(artColour)?.hex) }]}>
+            <FadeIn key={artColour ?? 'none'}>
+              <ColourArt category={group.category} colour={artColour} size={84} label={group.nameEn} />
+            </FadeIn>
+          </View>
+          <View style={styles.flex}>
+            <Text style={type.eyebrow}>{`${products.length} रंग · ${products.length} colours`}</Text>
+            <Text style={[type.h2, styles.groupName]}>{group.nameHi}</Text>
+            <Text style={type.small}>{group.nameEn}</Text>
+            <View style={styles.tagRow}>
+              {batches.map((b) => (
+                <QualityTag key={b.id} quality={b.quality} label={b.name} />
+              ))}
+            </View>
+          </View>
+          <View style={styles.right}>
+            <Text style={styles.groupQty}>{groupIN(selected ? stockOf(data, selected.id) : total)}</Text>
+            <Text style={type.small}>{selected ? colourById(selected.colour)?.en ?? 'pcs' : 'कुल · total'}</Text>
+            {low ? <Text style={[type.chip, styles.lowNote]}>{bi(`${low} कम`, `${low} low`)}</Text> : null}
+          </View>
+        </View>
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swRow}>
+          <Pressable onPress={() => setSel('all')} accessibilityRole="button" accessibilityState={{ selected: sel === 'all' }} style={({ pressed }) => [styles.sw, pressed && styles.swPressed]}>
+            <View style={[styles.swRing, sel === 'all' && { borderColor: colors.primary }]}>
+              <View style={[styles.swDot, styles.swAll]}>
+                <Icon name="squares-four" size={18} color={colors.primary} />
               </View>
-            ) : (
-              <ProductPhoto productId={productId} width={68} height={52} />
-            )}
-            <View style={styles.flex}>
-              <Text style={type.bodyBold}>{product.nameHi}</Text>
-              <Text style={type.small}>{`${product.nameEn} · ${product.note}`}</Text>
             </View>
-            <View style={styles.right}>
-              <Text style={styles.qty}>{groupIN(qty)}</Text>
-              <Text style={type.small}>{product.unit}</Text>
-            </View>
+            <Text style={[type.chip, styles.swQty, sel === 'all' && { color: colors.foreground }]}>{groupIN(total)}</Text>
+            <Text style={[type.small, styles.swName]}>सभी · All</Text>
+          </Pressable>
+          {shown.map((p) => (
+            <Swatch key={p.id} p={p} qty={stockOf(data, p.id)} on={sel === p.id} onPress={() => setSel(sel === p.id ? 'all' : p.id)} />
+          ))}
+        </ScrollView>
+
+        {selected ? (
+          <FadeIn key={selected.id}>
+            <ColourDetail productId={selected.id} />
+          </FadeIn>
+        ) : (
+          <View style={styles.bars}>
+            {shown.map((p) => {
+              const q = stockOf(data, p.id);
+              const c = colourById(p.colour);
+              const st = stockState(p.id, q);
+              return (
+                <Pressable key={p.id} onPress={() => setSel(p.id)} accessibilityRole="button" accessibilityLabel={`${p.nameEn} ${q}`} style={({ pressed }) => [styles.barRow, pressed && styles.swPressed]}>
+                  <View style={[styles.barDot, { backgroundColor: c?.hex ?? colors.faint }]} />
+                  <Text style={[type.body, styles.barName]} numberOfLines={1}>{c ? `${c.hi} · ${c.en}` : p.nameHi}</Text>
+                  <View style={styles.barTrack}>
+                    <View style={[styles.barFill, { width: `${Math.max(3, Math.round((q / max) * 100))}%`, backgroundColor: c?.hex ?? colors.primary }]} />
+                  </View>
+                  <Text style={[type.num, styles.barNum, st !== 'ok' && { color: st === 'out' ? colors.destructive : colors.warning }]}>{groupIN(q)}</Text>
+                </Pressable>
+              );
+            })}
+            {shown.length === 0 ? <Text style={type.small}>सब ठीक है · Nothing low here</Text> : null}
           </View>
-          <StockMeter productId={productId} qty={qty} />
-        </Tap>
-        {flow.produced || flow.sold || flow.rejected || flow.added ? (
-          <View style={styles.statRow}>
-            <FlowStat label="उत्पादन आज" value={`+${groupIN(flow.produced + flow.added)}`} color={colors.success} />
-            <FlowStat label="बिक्री आज" value={`−${groupIN(flow.sold)}`} />
-            <FlowStat label="रिजेक्ट" value={groupIN(flow.rejected)} color={flow.rejected ? colors.destructive : undefined} />
-          </View>
-        ) : null}
-        {history.length ? (
-          <>
-            <Pressable onPress={() => setOpen(!open)} style={styles.histToggle} accessibilityRole="button">
-              <Text style={styles.histTitle}>चाल · Movement history</Text>
-              <Icon name={open ? 'minus' : 'plus'} size={16} color={colors.primary} />
-            </Pressable>
-            {open
-              ? history.map((m) => {
-                  const row = movementRow(m);
-                  return (
-                    <View key={m.id} style={styles.historyRow}>
-                      <Text style={[type.num, styles.qtyCol, { color: row.color }]}>{`${row.sign}${groupIN(m.qty)}`}</Text>
-                      <View style={styles.flex}>
-                        <Text style={type.body}>{row.title}</Text>
-                        <Text style={type.small}>{row.sub}</Text>
-                      </View>
-                      {m.via.channel === 'whatsapp' ? <WaBadge /> : null}
-                    </View>
-                  );
-                })
-              : null}
-          </>
-        ) : null}
+        )}
       </Card>
     </FadeIn>
   );
 }
-
-type Filter = 'all' | 'mug' | 'cap' | 'other' | 'low';
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: 'सभी · All' },
-  { id: 'mug', label: 'मग · Mugs' },
-  { id: 'cap', label: 'ढक्कन · Caps' },
-  { id: 'other', label: 'अन्य · Other' },
-  { id: 'low', label: 'कम स्टॉक · Low' },
-];
 
 export default function Stock() {
   return VIVID ? <VividStock /> : <StockScreen />;
@@ -143,29 +255,29 @@ export default function Stock() {
 
 function StockScreen() {
   const { data } = useStore();
-  const [filter, setFilter] = useState<Filter>('all');
+  void data.catalog; // re-render when the product list changes
+  const groups = visibleGroups();
+  const [filter, setFilter] = useState<string>('all');
   const total = PRODUCTS.reduce((s, p) => s + stockOf(data, p.id), 0);
   const low = PRODUCTS.filter((p) => isLow(data, p.id)).length;
-  const sumOf = (c: string) => PRODUCTS.filter((p) => categoryOf(p) === c).reduce((s, p) => s + stockOf(data, p.id), 0);
-  const shown = PRODUCTS.filter((p) => (filter === 'all' ? true : filter === 'low' ? isLow(data, p.id) : categoryOf(p) === filter));
+  const shown = groups.filter((g) => (filter === 'all' ? true : filter === 'low' ? g.products.some((p) => isLow(data, p.id)) : g.group.id === filter));
+  const sumOf = (ps: Product[]) => ps.reduce((s, p) => s + stockOf(data, p.id), 0);
   return (
     <Screen
       header={
-        <ScreenHeader eyebrow="इन्वेंटरी · Inventory" title="स्टॉक" subtitle="Stock · tap a product to add stock or reject">
-          <Text style={[type.small, styles.heroLbl]}>मग 1 लीटर, सभी रंग · अभी स्टॉक</Text>
+        <ScreenHeader eyebrow="इन्वेंटरी · Inventory" title="स्टॉक" subtitle="Stock · pick a colour to see its stock">
+          <Text style={[type.small, styles.heroLbl]}>कुल स्टॉक, सभी उत्पाद · All products</Text>
           <View style={styles.headlineRow}>
-            <Text style={[type.bigNum, { color: colors.cream }]}>{groupIN(sumOf('mug'))}</Text>
+            <Text style={[type.bigNum, { color: colors.cream }]}>{groupIN(total)}</Text>
             <Text style={[type.bodySemi, styles.pcs]}>pcs</Text>
           </View>
           <View style={styles.heroStats}>
-            <View style={styles.flex}>
-              <Text style={[type.small, styles.heroLbl]}>96 ढक्कन · Caps</Text>
-              <Text style={[type.midNum, { color: colors.cream }]}>{groupIN(sumOf('cap'))}</Text>
-            </View>
-            <View style={styles.flex}>
-              <Text style={[type.small, styles.heroLbl]}>कुल स्टॉक · All products</Text>
-              <Text style={[type.midNum, { color: colors.cream }]}>{groupIN(total)}</Text>
-            </View>
+            {groups.slice(0, 2).map(({ group, products }) => (
+              <View key={group.id} style={styles.flex}>
+                <Text style={[type.small, styles.heroLbl]} numberOfLines={1}>{`${group.nameHi} · ${group.nameEn}`}</Text>
+                <Text style={[type.midNum, { color: colors.cream }]}>{groupIN(sumOf(products))}</Text>
+              </View>
+            ))}
             <View style={styles.flex}>
               <Text style={[type.small, styles.heroLbl]}>कम स्टॉक · Low</Text>
               <Text style={[type.midNum, { color: colors.cream }]}>{String(low)}</Text>
@@ -175,25 +287,28 @@ function StockScreen() {
       }
     >
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
-        {FILTERS.filter((f) => f.id !== 'other' || PRODUCTS.some((p) => categoryOf(p) === 'other')).map((f) => (
-          <Chip key={f.id} label={f.label} tone={f.id === filter ? 'ok' : 'neutral'} selected={f.id === filter} onPress={() => setFilter(f.id)} />
+        <Chip label="सभी · All" tone={filter === 'all' ? 'ok' : 'neutral'} selected={filter === 'all'} onPress={() => setFilter('all')} />
+        {groups.map(({ group }) => (
+          <Chip key={group.id} label={`${group.nameHi} · ${group.nameEn}`} tone={filter === group.id ? 'ok' : 'neutral'} selected={filter === group.id} onPress={() => setFilter(group.id)} />
         ))}
+        <Chip label="कम स्टॉक · Low" tone={filter === 'low' ? 'ok' : 'neutral'} selected={filter === 'low'} onPress={() => setFilter('low')} />
       </ScrollView>
       {shown.length === 0 ? (
         <Card style={styles.cardGap}>
           <EmptyNote hi="कोई उत्पाद नहीं" en="Nothing here" />
         </Card>
       ) : (
-        shown.map((p, i) => <ProductCard key={p.id} productId={p.id} delay={50 * i} />)
+        shown.map((g, i) => <GroupCard key={g.group.id} group={g.group} products={g.products} delay={60 * i} onlyLow={filter === 'low'} />)
       )}
       <Text style={[type.small, styles.footnote]}>
-        स्टॉक = उत्पादन + जोड़ा − बिक्री − रिजेक्ट · किसी उत्पाद पर टैप करके स्टॉक जोड़ें या रिजेक्ट करें
+        स्टॉक = उत्पादन + जोड़ा − बिक्री − रिजेक्ट · रंग चुनें, फिर स्टॉक जोड़ें या रिजेक्ट करें
       </Text>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  bagLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.muted },
   flex: { flex: 1, minWidth: 0 },
   right: { alignItems: 'flex-end' },
   heroLbl: { color: colors.lime },
@@ -214,4 +329,29 @@ const styles = StyleSheet.create({
   historyRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border },
   qtyCol: { width: 84 },
   footnote: { marginTop: 20 },
+  gapTop: { marginTop: 12 },
+  detail: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border, gap: 0 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  groupCard: { marginTop: 14, padding: 18 },
+  groupHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  artStage: { width: 96, height: 96, borderRadius: 24, alignItems: 'center', justifyContent: 'center', ...(Platform.OS === 'web' ? ({ transition: 'background-color 320ms ease' } as object) : null) },
+  groupName: { marginTop: 2 },
+  groupQty: { ...type.bigNum, fontSize: 30, lineHeight: 38 },
+  lowNote: { color: colors.warning, marginTop: 2 },
+  swRow: { gap: 6, paddingTop: 16, paddingBottom: 2 },
+  sw: { alignItems: 'center', width: 58, gap: 2 },
+  swPressed: { opacity: 0.7 },
+  swRing: { width: 46, height: 46, borderRadius: 23, borderWidth: 2.5, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  swDot: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)', alignItems: 'center', justifyContent: 'center' },
+  swAll: { backgroundColor: colors.sage, borderColor: 'transparent' },
+  swFlag: { position: 'absolute', top: -2, right: -2, width: 11, height: 11, borderRadius: 6, borderWidth: 2, borderColor: colors.card },
+  swQty: { color: colors.mutedForeground, marginTop: 2 },
+  swName: { fontSize: 11, lineHeight: 15 },
+  bars: { marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border, gap: 2 },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 },
+  barDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
+  barName: { width: 118 },
+  barTrack: { flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.muted, overflow: 'hidden' },
+  barFill: { height: 8, borderRadius: 4 },
+  barNum: { width: 64, textAlign: 'right' },
 });

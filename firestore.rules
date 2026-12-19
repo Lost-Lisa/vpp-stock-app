@@ -108,7 +108,22 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
-    // firm settings: the town used for the weather on Home (admin sets it; everyone signed in reads)
+    // production calendar: weekdays without production (order planning)
+    match /settings/production {
+      allow read: if active();
+      allow create, update: if admin() && d().keys().hasOnly(['offDays', 'updatedAt']) && d().offDays is list && d().offDays.size() <= 7;
+      allow delete: if false;
+    }
+    // firm details printed on bills (GSTIN, bank, terms)
+    match /settings/billing {
+      allow read: if active();
+      allow create, update: if admin()
+        && d().keys().hasOnly(['firmName', 'gstin', 'stateCode', 'address', 'phone', 'email', 'hsn', 'gstRate', 'prefix', 'bankName', 'bankAccount', 'bankIfsc', 'bankBranch', 'upi', 'terms', 'updatedAt'])
+        && d().gstRate is number && d().gstRate >= 0 && d().gstRate <= 28
+        && d().prefix is string && d().prefix.size() <= 8;
+      allow delete: if false;
+    }
+        // firm settings: the town used for the weather on Home (admin sets it; everyone signed in reads)
     match /settings/weather {
       allow read: if active();
       allow create, update: if admin()
@@ -259,8 +274,11 @@ service cloud.firestore {
     match /customers/{id} {
       allow read: if seeSales();
       allow create, update: if (can('sales') || can('payments') || admin())
-        && d().keys().hasOnly(['name', 'nameLower', 'phone', 'address', 'sold', 'paid', 'due', 'lastAt'])
-        && (!('address' in d()) || d().address.size() <= 50);
+        && d().keys().hasOnly(['name', 'nameLower', 'phone', 'address', 'sold', 'paid', 'due', 'lastAt', 'gstin', 'stateCode', 'billAddress'])
+        && (!('address' in d()) || d().address.size() <= 50)
+        && (!('gstin' in d()) || (d().gstin is string && d().gstin.size() == 15))
+        && (!('stateCode' in d()) || (d().stateCode is string && d().stateCode.size() == 2))
+        && (!('billAddress' in d()) || (d().billAddress is string && d().billAddress.size() <= 200));
       allow delete: if admin();
     }
     match /sales/{id} {
@@ -270,9 +288,64 @@ service cloud.firestore {
         && (!('deliveredQty' in d()) || (d().deliveredQty >= 0 && d().deliveredQty <= d().qty));
       // only delivery progress may change; delivered can never exceed ordered or go down
       allow update: if can('sales')
-        && changed().hasOnly(['status', 'statusAt', 'statusBy', 'challanNo', 'deliveredQty', 'driverId', 'driver', 'driverPhone', 'updatedAt'])
+        && changed().hasOnly(['status', 'statusAt', 'statusBy', 'challanNo', 'deliveredQty', 'driverId', 'driver', 'driverPhone', 'updatedAt', 'finished', 'finishedAt', 'finishedBy'])
+        && (!('finished' in d()) || d().finished is bool)
         && d().status in ['pending', 'partial', 'delivered', 'transit']
         && (!('deliveredQty' in d()) || (d().deliveredQty <= d().qty && d().deliveredQty >= resource.data.get('deliveredQty', 0)));
+      allow delete: if admin();
+    }
+    // order book: no money or stock effect until "Confirm as sale" books each line as a sale
+    function orderLines(x) { return x is list && x.size() >= 1 && x.size() <= 20; }
+    match /orders/{id} {
+      allow read: if seeSales();
+      allow create: if can('sales') && stamped() && d().status == 'open' && orderLines(d().lines)
+        && d().customer is string && d().customer.size() >= 1 && d().customer.size() <= 80
+        && amount(d().deliveryFee) && d().no is string && d().no.size() <= 20;
+      // only an open order changes; once confirmed or cancelled it is history
+      allow update: if can('sales') && resource.data.status == 'open'
+        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'updatedAt'])
+        && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee);
+      allow delete: if admin();
+    }
+    // bags (containers with a printed number): a layer over product stock; the doc id is the number,
+    // `born` never changes, so a second phone creating the same number is refused (an update with a new born)
+    function bagOk() {
+      return d().no is int && d().no > 0 && d().no <= 999999
+        && d().qty is int && d().qty >= 0 && d().qty <= 100000
+        && d().status in ['filled', 'empty', 'gone']
+        && (d().productId == null || (d().productId is string && d().productId.size() <= 80))
+        && (d().status != 'filled' || d().qty > 0)
+        // a filled bag holds one product; a filled container holds bags (no product of its own)
+        && (d().status != 'filled' || d().productId is string || d().get('kind', 'bag') == 'container')
+        && d().get('kind', 'bag') in ['bag', 'container']
+        && (d().get('lockedFor', null) == null
+            || (d().lockedFor.kind in ['order', 'sale'] && d().lockedFor.id is string && d().lockedFor.customer is string && d().lockedFor.customer.size() <= 80))
+        && (d().get('inside', null) == null || (d().inside is int && d().inside > 0))
+        && d().born is string && d().get('log', []) is list && d().get('log', []).size() <= 40;
+    }
+    // permanent tag history: one entry per bag movement, never changed
+    match /bagMoves/{id} {
+      allow read: if active();
+      allow create: if stockWriter() && stamped() && d().no is int && d().no > 0 && d().qty is int && d().qty >= 0
+        && d().kind is string && d().kind.size() <= 12;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    // GST bills: numbered by key (FY start * 100000 + serial); the id holds the key, so a number is used once
+    match /invoices/{id} {
+      allow read: if seeSales();
+      allow create: if can('sales') && stamped() && d().key is int && id == 'inv-' + string(d().key)
+        && d().no is string && d().type in ['b2b', 'b2c'] && d().lines is list && d().lines.size() > 0 && d().lines.size() <= 40
+        && amount(d().total) && amount(d().received) && d().received <= d().total
+        && d().gstRate is number && d().gstRate >= 0 && d().gstRate <= 28;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    match /bags/{id} {
+      allow read: if active();
+      allow create: if stockWriter() && id.size() <= 6 && bagOk() && d().status != 'gone';
+      allow update: if stockWriter() && resource.data.status != 'gone' && bagOk()
+        && d().no == resource.data.no && d().born == resource.data.born;
       allow delete: if admin();
     }
     match /deliveries/{id} {

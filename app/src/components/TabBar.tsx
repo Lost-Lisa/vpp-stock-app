@@ -1,4 +1,5 @@
 import { useMood } from '../store/mood';
+import { BrandLogo } from './BrandLogo';
 import { FestiveHat } from './FestiveLayer';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import React, { useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ import { VIVID } from '../theme/design';
 import { Icon } from './Icon';
 import { Text } from './Text';
 import { BRAND } from '../config/brand';
+import { dataAttr } from './WebPolish';
 
 const TABS: Record<string, { label: string; icon: PhIconName }> = {
   index: { label: 'होम', icon: 'house' },
@@ -72,6 +74,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
         accessibilityRole="tab"
         accessibilityState={{ selected: focused }}
         accessibilityLabel={tab.label}
+        {...(wide && !focused ? dataAttr({ sideItem: '' }) : {})}
         style={({ pressed }) => [
           wide ? styles.sideItem : styles.item,
           focused && (wide ? styles.sideActive : VIVID ? styles.activeVivid : styles.active),
@@ -87,11 +90,15 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 
   if (wide) {
     return (
-      <View style={[styles.sidebar, { paddingTop: insets.top + 24 }, skin ? { backgroundColor: skin.side } : null]} accessibilityRole="tablist">
+      <View style={[styles.sidebar, { paddingTop: insets.top + 24 }, skin ? { backgroundColor: skin.side } : null]} accessibilityRole="tablist" {...dataAttr({ side: '' })}>
         <View style={styles.brand}>
-          <View style={styles.mark}>
-            <Text style={styles.markText}>A</Text>
-          </View>
+          {VIVID ? (
+            <View style={styles.mark}>
+              <Text style={styles.markText}>{BRAND.letter}</Text>
+            </View>
+          ) : (
+            <BrandLogo size={44} radius={12} />
+          )}
           <View style={styles.flex}>
             <Text style={styles.brandName} numberOfLines={1}>{meta?.firmName || BRAND.name}</Text>
             <Text style={styles.brandSub}>{BRAND.short}</Text>

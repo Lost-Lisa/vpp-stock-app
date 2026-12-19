@@ -4,7 +4,7 @@ import { getEnv } from '../lib/env';
 import { backend, Doc, DocData, envCol, liveBackend, Op, SERVER_TIME } from '../lib/backend';
 import { newId } from '../lib/format';
 import { todayKey } from './auth';
-import { BUILTIN_PRODUCTS } from './catalog';
+import { BUILTIN_GROUPS, BUILTIN_PRODUCTS } from './catalog';
 import { rebuildAll } from './rebuild';
 
 export type ResetGroup = 'stock' | 'sales' | 'payments' | 'expenses' | 'people';
@@ -36,7 +36,7 @@ export async function seedTest(startDay: string, force = false): Promise<void> {
     liveBackend.query('partners', []),
   ]);
   await backend.commit([
-    { kind: 'set', col: 'meta', id: 'catalog', data: { products: (cat?.products as unknown[]) ?? JSON.parse(JSON.stringify(BUILTIN_PRODUCTS)), updatedAt: SERVER_TIME } },
+    { kind: 'set', col: 'meta', id: 'catalog', data: { products: (cat?.products as unknown[]) ?? JSON.parse(JSON.stringify(BUILTIN_PRODUCTS)), groups: (cat?.groups as unknown[]) ?? JSON.parse(JSON.stringify(BUILTIN_GROUPS)), updatedAt: SERVER_TIME } },
     { kind: 'set', col: 'meta', id: 'prices', data: { prices: (prices?.prices as DocData) ?? {}, deliveryFee: (prices?.deliveryFee as number) ?? 0 } },
     { kind: 'set', col: 'meta', id: 'stock', data: { stock: {}, since: startDay, resetAt: new Date().toISOString() } },
     { kind: 'set', col: 'meta', id: 'partnerTotals', data: { partners: {}, since: startDay } },

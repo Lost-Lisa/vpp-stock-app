@@ -1,4 +1,6 @@
 import { countVisitOnce } from '../lib/visits';
+import { BrandLogo } from '../components/BrandLogo';
+import { VIVID } from '../theme/design';
 import { MoodProvider, useMood } from '../store/mood';
 import { FestiveLayer } from '../components/FestiveLayer';
 import { Tabs } from 'expo-router/js-tabs';
@@ -18,6 +20,7 @@ import { colors, type } from '../theme/tokens';
 import { Animated, Easing, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from '../components/Text';
 import { BRAND } from '../config/brand';
+import { useWebPolish } from '../components/WebPolish';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -99,6 +102,11 @@ function MainTabs() {
         <Tabs.Screen name="showcase" options={{ title: 'उत्पाद' }} />
         <Tabs.Screen name="materials" options={{ title: 'कच्चा माल' }} />
         <Tabs.Screen name="recipes" options={{ title: 'अनुपात' }} />
+        <Tabs.Screen name="orders" options={{ title: 'ऑर्डर' }} />
+        <Tabs.Screen name="bags" options={{ title: 'बैग' }} />
+        <Tabs.Screen name="invoice" options={{ title: 'बिल' }} />
+        <Tabs.Screen name="billing" options={{ title: 'GST' }} />
+        <Tabs.Screen name="salesmap" options={{ title: 'नक्शा' }} />
       </Tabs>
     </SheetHost>
   );
@@ -221,9 +229,13 @@ function Opening() {
   const first = (member?.name ?? '').split(' ')[0];
   return (
     <View style={openStyles.root}>
-      <View style={openStyles.logo}>
-        <Text style={openStyles.logoText}>{BRAND.letter}</Text>
-      </View>
+      {VIVID ? (
+        <View style={openStyles.logo}>
+          <Text style={openStyles.logoText}>{BRAND.letter}</Text>
+        </View>
+      ) : (
+        <BrandLogo size={96} radius={26} style={{ marginBottom: 18 }} />
+      )}
       <Text style={openStyles.name}>{BRAND.name}</Text>
       <Text style={openStyles.sub}>{first ? `नमस्ते ${first} · Welcome ${first}` : 'नमस्ते · Welcome'}</Text>
       <View style={openStyles.track}>
@@ -246,6 +258,7 @@ const openStyles = StyleSheet.create({
 });
 
 export default function RootLayout() {
+  useWebPolish();
   return (
     <SafeAreaProvider>
       <LangProvider>

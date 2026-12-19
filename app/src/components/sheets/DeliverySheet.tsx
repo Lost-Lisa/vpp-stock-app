@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { groupIN, parseAmount } from '../../lib/format';
+import { useBi } from '../../lib/lang';
 import { useSubmit } from '../../lib/useSubmit';
+import { baggedBy, useBagActions, useBags } from '../../store/bags';
+import { deliveryBagOps } from '../../store/billing';
+import { BagChoice, BagPicker } from '../BagPicker';
 import { productById, VEHICLES } from '../../store/catalog';
 import { stockOf } from '../../store/selectors';
 import { deliveredOf, useStore } from '../../store/store';
 import { Vehicle } from '../../store/types';
-import { type } from '../../theme/tokens';
+import { colors, type } from '../../theme/tokens';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { Text } from '../Text';
 import { Button, ErrorNote } from '../ui';
@@ -21,15 +25,38 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   const [trips, setTrips] = useState('1');
   const [driverId, setDriverId] = useState(sale?.driverId ?? '');
   const submit = useSubmit();
+  const bi = useBi();
+  const { bags } = useBags();
+  const { actor } = useBagActions();
+  const [choice, setChoice] = useState<BagChoice>({ picks: [], loose: 0 });
   if (!sale) return <Text style={type.body}>ऑर्डर नहीं मिला · Order not found</Text>;
   const p = productById(sale.productId);
   const drivers = data.drivers.filter((d) => d.active !== false);
+  const n = Math.round(parseAmount(qty));
+  // bills made before GST billing have no type: treat them like B2C (loose allowed)
+  const b2b = sale.type === 'b2b';
+  const out = choice.picks.reduce((s, x) => s + x.take, 0) + choice.loose;
 
   return (
     <>
       <Text style={type.bodySemi}>{`${sale.customer} · ${p.nameHi}`}</Text>
       <Text style={type.small}>{`ऑर्डर ${groupIN(sale.qty)} · भेजा ${groupIN(deliveredOf(sale))} · बाकी ${groupIN(left)} · स्टॉक ${groupIN(stockOf(data, sale.productId))}`}</Text>
       <TextField label={`इस बार · This load (${p.unit})`} value={qty} onChangeText={setQty} numeric />
+      {bags && n > 0 ? (
+        <BagPicker
+          bags={bags}
+          productId={sale.productId}
+          qty={n}
+          owner={{ kind: 'sale', id: sale.id }}
+          loose={Math.max(0, stockOf(data, sale.productId) - (baggedBy(bags)[sale.productId] ?? 0))}
+          allowLoose={!b2b}
+          value={choice}
+          onChange={setChoice}
+        />
+      ) : null}
+      {b2b && n > 0 && out !== n ? (
+        <Text style={[type.small, { color: colors.warning }]}>{bi(`B2B: ${n} पीस बैग में होने चाहिए (अभी ${out})`, `B2B: all ${n} pcs must leave in bags (now ${out})`)}</Text>
+      ) : null}
       <View style={styles.row}>
         <View style={styles.flex}>
           <ChoiceRow label="गाड़ी · Vehicle" value={vehicle} onChange={setVehicle} options={VEHICLES.map((v) => ({ id: v.id, label: v.hi }))} />
@@ -50,10 +77,18 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
       <Button
         hi="डिलीवरी सेव करें"
         en="Save delivery"
-        disabled={submit.busy}
+        disabled={submit.busy || !bags || (b2b && out !== n)}
         onPress={async () => {
+          const picks = choice.picks.filter((x) => x.take > 0);
           const ok = await submit.run(() =>
-            addDelivery({ saleId, qty: Math.round(parseAmount(qty)), vehicle, trips: Math.max(1, Math.round(parseAmount(trips)) || 1), driverId: driverId || undefined }),
+            addDelivery({
+              saleId,
+              qty: n,
+              vehicle,
+              trips: Math.max(1, Math.round(parseAmount(trips)) || 1),
+              driverId: driverId || undefined,
+              extra: picks.length && bags ? deliveryBagOps(actor(), picks, sale, bags, deliveredOf(sale) + n >= sale.qty) : undefined,
+            }),
           );
           if (ok) onDone();
         }}

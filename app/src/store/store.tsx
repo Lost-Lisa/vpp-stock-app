@@ -11,7 +11,7 @@ import { savePhoto } from '../lib/productPhoto';
 import { newId } from '../lib/format';
 import { MoneyBucket, moneyAgg, StockBucket, stockAgg } from './aggregates';
 import { todayKey, useAuth } from './auth';
-import { BUILTIN_PRODUCTS, productById, setCatalog } from './catalog';
+import { batchOf, BUILTIN_PRODUCTS, groupOf, productById, resolveGroups, setCatalog } from './catalog';
 import { resetData as runReset, ResetGroup, seedTest } from './reset';
 import { rebuildAll } from './rebuild';
 import { computeTotal } from './selectors';
@@ -32,6 +32,7 @@ import {
   Perms,
   PriceList,
   Product,
+  ProductGroup,
   ProductId,
   Profile,
   RejectReason,
@@ -44,6 +45,7 @@ import {
 export const emptyData = (): AppData => ({
   meta: null,
   catalog: null,
+  groups: null,
   totals: { stock: {}, partners: {} },
   prices: { prices: {} },
   money: { sold: 0, paid: 0 },
@@ -73,6 +75,8 @@ export interface SaleInput {
   vehicle: Vehicle;
   trips: number;
   driverId?: string;
+  /** more writes saved in the same batch (e.g. the order this sale comes from) */
+  extra?: Op[];
 }
 
 export interface DeliveryInput {
@@ -81,6 +85,8 @@ export interface DeliveryInput {
   vehicle: Vehicle;
   trips: number;
   driverId?: string;
+  /** more writes saved together with the delivery (e.g. the bag it came out of) */
+  extra?: Op[];
 }
 
 export type StockKind = 'production' | 'stock-add' | 'rejection';
@@ -137,10 +143,37 @@ export interface StoreApi {
   env: DataEnv;
   /** add or change a product; photo: data URL = new photo, null = remove, undefined = keep */
   saveProduct: (p: Product, photo?: string | null) => Promise<void>;
+  /**
+   * Admin: save a group and its batches. `rates` (batch id → rate) is applied to every colour in
+   * that batch; `members` (product id → batch id) moves colours between batches.
+   */
+  saveGroup: (g: ProductGroup, opts?: { rates?: Record<string, number>; members?: Record<ProductId, string> }) => Promise<void>;
   resetData: (groups: ResetGroup[]) => Promise<{ removed: number; backupId?: string }>;
 }
 
 const StoreContext = createContext<StoreApi | null>(null);
+
+/** Groups to store with a product list: the saved ones plus any worked out for new products. */
+function savedGroups(list: Product[], saved: ProductGroup[] | null): ProductGroup[] {
+  return JSON.parse(JSON.stringify(resolveGroups(list, saved).groups)) as ProductGroup[];
+}
+
+/** Rate of the other colours in a product's batch (the most common one), 0 when none. */
+function batchRate(prices: PriceList['prices'], p: Product, list: Product[]): number {
+  const g = groupOf(p);
+  const b = batchOf(p);
+  const count = new Map<number, number>();
+  for (const o of list) {
+    if (o.id === p.id || o.hidden) continue;
+    if (groupOf(o).id !== g.id || batchOf(o).id !== b.id) continue;
+    const r = prices[o.id];
+    if (r && r > 0) count.set(r, (count.get(r) ?? 0) + 1);
+  }
+  let best = 0;
+  let n = 0;
+  for (const [r, c] of count) if (c > n) [best, n] = [r, c];
+  return best;
+}
 
 /** Customer documents are keyed by a hash of the normalised name. */
 export function customerId(name: string): string {
@@ -242,8 +275,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }, onErr('stock')));
     offs.push(backend.watchDoc('meta', 'catalog', (d) => {
       const list = (d?.products as Product[] | undefined) ?? null;
-      setCatalog(list);
-      setData((x) => ({ ...x, catalog: list }));
+      const groups = (d?.groups as ProductGroup[] | undefined) ?? null;
+      setCatalog(list, groups);
+      setData((x) => ({ ...x, catalog: list, groups }));
     }, () => {}));
     offs.push(backend.watchDoc('meta', 'prices', (d) => {
       setData((x) => ({ ...x, prices: { prices: (d?.prices as PriceList['prices']) ?? {}, deliveryFee: (d?.deliveryFee as number) ?? 0 } }));
@@ -308,7 +342,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         getMeta('catalog').catch(() => null),
       ]);
       const catalog = (catalogDoc?.products as Product[] | undefined) ?? null;
-      setCatalog(catalog);
+      const groups = (catalogDoc?.groups as ProductGroup[] | undefined) ?? null;
+      setCatalog(catalog, groups);
       // an admin reset the data → forget the saved lists and fetch the window again
       const resetAt = (stockDoc?.resetAt as string | undefined) ?? undefined;
       const wasReset = resetAt !== cur.resetAt;
@@ -347,6 +382,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const next: AppData = {
         ...base,
         catalog,
+        groups,
         resetAt,
         totals: {
           stock: (stockDoc?.stock as AppData['totals']['stock']) ?? cur.totals.stock,
@@ -393,7 +429,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (c.windowStart !== windowStart) return;
         syncMarks.current = c.marks ?? {};
         const restored = { ...emptyData(), ...c.data, meta } as AppData;
-        setCatalog(restored.catalog);
+        setCatalog(restored.catalog, restored.groups);
         dataRef.current = restored;
         setData(restored);
         setLoaded((l) => ({ ...l, stock: true, members: true, partners: true, movements: true }));
@@ -540,6 +576,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         { kind: 'inc', col: 'meta', id: 'money', path: ['sold'], by: total },
         ...moneyAgg(s.at, 'sales', total),
         ...moneyAgg(s.at, 'fees', deliveryFee),
+        ...(i.extra ?? []),
       ];
       if (received > 0) {
         ops.push(
@@ -570,6 +607,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...deliveryOps(s, sale, i.qty, i.vehicle, i.trips, i.driverId),
         // auto-complete: status becomes "delivered" once the ordered quantity has gone out
         { kind: 'update', col: 'sales', id: sale.id, data: { deliveredQty: nowDelivered, status: statusFor(sale.qty, nowDelivered), statusAt: s.at, statusBy: s.byUid, updatedAt: SERVER_TIME } },
+        ...(i.extra ?? []),
       ]);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -769,16 +807,52 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (isNew) list.push(prod);
       else list[at] = prod;
       const clean = JSON.parse(JSON.stringify(list)) as Product[]; // no undefined fields for Firestore
-      const ops: Op[] = [{ kind: 'set', col: 'meta', id: 'catalog', data: { products: clean, updatedAt: SERVER_TIME } }];
-      if (isNew && prod.defaultRate > 0 && dataRef.current.prices.prices[prod.id] === undefined) {
-        ops.push({ kind: 'set', col: 'meta', id: 'prices', data: { prices: { [prod.id]: prod.defaultRate } }, merge: true });
+      const groups = savedGroups(clean, dataRef.current.groups);
+      const ops: Op[] = [{ kind: 'set', col: 'meta', id: 'catalog', data: { products: clean, groups, updatedAt: SERVER_TIME } }];
+      // a new colour takes its batch's rate (the rate of the other colours in it), else its own
+      if (isNew && dataRef.current.prices.prices[prod.id] === undefined) {
+        const rate = batchRate(dataRef.current.prices.prices, prod, clean) || prod.defaultRate;
+        if (rate > 0) ops.push({ kind: 'set', col: 'meta', id: 'prices', data: { prices: { [prod.id]: rate } }, merge: true });
       }
       await backend.commit(ops);
-      setCatalog(clean);
-      setData((d) => ({ ...d, catalog: clean }));
+      setCatalog(clean, groups);
+      setData((d) => ({ ...d, catalog: clean, groups }));
     },
     [],
   );
+
+  const saveGroup = useCallback<StoreApi['saveGroup']>(async (g, opts) => {
+    const cur = dataRef.current;
+    const list = (cur.catalog ?? BUILTIN_PRODUCTS).map((p) => ({ ...p }));
+    const all = savedGroups(list, cur.groups);
+    const at = all.findIndex((x) => x.id === g.id);
+    if (at < 0) all.push(g);
+    else all[at] = g;
+    // exactly one standard batch
+    if (!g.batches.some((b) => b.standard) && g.batches[0]) g.batches[0].standard = true;
+    const std = g.batches.find((b) => b.standard)!;
+    const known = new Set(g.batches.map((b) => b.id));
+    const prices: Record<string, number> = {};
+    for (const p of list) {
+      if (resolveGroups([p], all).byProduct.get(p.id) !== g.id) continue;
+      p.groupId = g.id;
+      const moved = opts?.members?.[p.id];
+      p.batchId = moved && known.has(moved) ? moved : p.batchId && known.has(p.batchId) ? p.batchId : std.id;
+      const r = opts?.rates?.[p.batchId];
+      if (r !== undefined && r >= 0) {
+        prices[p.id] = r;
+        p.defaultRate = r;
+      }
+    }
+    const clean = JSON.parse(JSON.stringify(list)) as Product[];
+    const groups = JSON.parse(JSON.stringify(all)) as ProductGroup[];
+    const ops: Op[] = [{ kind: 'set', col: 'meta', id: 'catalog', data: { products: clean, groups, updatedAt: SERVER_TIME } }];
+    if (Object.keys(prices).length) ops.push({ kind: 'set', col: 'meta', id: 'prices', data: { prices }, merge: true });
+    await backend.commit(ops);
+    setCatalog(clean, groups);
+    setData((d) => ({ ...d, catalog: clean, groups, prices: { ...d.prices, prices: { ...d.prices.prices, ...prices } } }));
+  }, []);
+
 
   const resetData = useCallback<StoreApi['resetData']>(
     async (groups) => {
@@ -834,9 +908,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       rebuildTotals: isAdmin ? rebuildTotals : async () => {},
       env,
       saveProduct,
+      saveGroup,
       resetData,
     }),
-    [env, saveProduct, resetData, data, ready, windowStart, startISO, pending, syncError, live, setLive, lastSync, busy, sync, addStock, addSale, addDelivery, addPayment, addExpense, settlePartner, renamePartner, setPrices, saveDriver, saveCustomer, findCustomers, ledger, range, series, saveMember, createPinMember, saveMyProfile, loadProfile, isAdmin, setDataStart, rebuildTotals],
+    [env, saveProduct, resetData, data, ready, windowStart, startISO, pending, syncError, live, setLive, lastSync, busy, sync, addStock, addSale, addDelivery, addPayment, addExpense, settlePartner, renamePartner, setPrices, saveDriver, saveCustomer, findCustomers, ledger, range, series, saveMember, createPinMember, saveMyProfile, loadProfile, isAdmin, setDataStart, rebuildTotals, saveGroup],
   );
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;

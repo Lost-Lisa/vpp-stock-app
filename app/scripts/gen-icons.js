@@ -18,6 +18,8 @@ const names = [
   'plug', 'power', 'thermometer', 'timer', 'wind', 'drop', 'solar-panel', 'lightning-slash', 'cpu', 'sliders-horizontal', 'wifi-slash', 'wifi-high', 'fan', 'eye', 'seal-check', 'storefront',
   // raw material, generators, cameras
   'gas-pump', 'mountains', 'engine', 'video-camera', 'link', 'clock', 'check', 'shipping-container',
+  // orders, bags, tags, scanning
+  'question', 'clipboard-text', 'barcode', 'printer', 'scan', 'tote', 'box-arrow-down', 'arrows-left-right', 'basket', 'share-network', 'target',
 ];
 const out = {};
 for (const n of names) {

@@ -3,7 +3,8 @@
 // so older apps (and the Google Sheet export) keep working on the same data.
 import { APP_SCHEMA } from '../config/firebase';
 import { liveBackend as backend, SERVER_TIME } from '../lib/backend';
-import { ADDED_LATER, BUILTIN_PRODUCTS } from './catalog';
+import { ADDED_LATER, BUILTIN_PRODUCTS, resolveGroups, STD } from './catalog';
+import { Product, ProductGroup } from './types';
 import { rebuildAll } from './rebuild';
 
 type Migration = (startDay: string) => Promise<void>;
@@ -27,6 +28,22 @@ export const MIGRATIONS: Record<number, Migration> = {
     const existing = await backend.getDoc('meta', 'catalog');
     if (existing) return;
     await backend.commit([{ kind: 'set', col: 'meta', id: 'catalog', data: { products: JSON.parse(JSON.stringify(BUILTIN_PRODUCTS)), updatedAt: SERVER_TIME } }]);
+  },
+  // 3 → 4: groups (Mug 1L, 96 Cap …) with quality batches. Every colour keeps its id, stock, rate
+  // and history; it only gains groupId + batchId (standard batch). Nothing is removed or renamed.
+  3: async () => {
+    const cat = await backend.getDoc('meta', 'catalog');
+    if (!cat) return;
+    const products = ((cat.products as Product[]) ?? []).map((p) => ({ ...p }));
+    const saved = (cat.groups as ProductGroup[] | undefined) ?? null;
+    const { groups, byProduct } = resolveGroups(products, saved);
+    for (const p of products) {
+      if (!p.groupId) p.groupId = byProduct.get(p.id);
+      if (!p.batchId) p.batchId = STD;
+    }
+    await backend.commit([
+      { kind: 'update', col: 'meta', id: 'catalog', data: { products: JSON.parse(JSON.stringify(products)), groups: JSON.parse(JSON.stringify(groups)), updatedAt: SERVER_TIME } },
+    ]);
   },
 };
 

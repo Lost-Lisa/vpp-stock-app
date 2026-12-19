@@ -1,3 +1,4 @@
+import { groupOf } from './catalog';
 // Raw material per product ("recipe"): for a batch (e.g. 1,000 mugs or 1,000 caps) how much of each
 // raw material (granules, masterbatch, packing), labour and other running cost. A product can have
 // several variants (different mix). When production is added, the chosen variant is scaled to the
@@ -94,8 +95,16 @@ export function useProdUses(limit = 30) {
   return list;
 }
 
-export const recipesFor = (all: Recipe[] | undefined, productId: string) =>
-  (all ?? []).filter((r) => r.productId === productId).sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || a.name.localeCompare(b.name));
+/** A recipe made for a whole product group is stored with productId `g:<groupId>` and serves every colour. */
+export const groupKey = (groupId: string) => `g:${groupId}`;
+const byDefault = (a: Recipe, b: Recipe) => Number(!!b.isDefault) - Number(!!a.isDefault) || a.name.localeCompare(b.name);
+/** Recipes for a product: its own (colour-specific) first, then its group's. Pass a group key for the group's only. */
+export const recipesFor = (all: Recipe[] | undefined, productId: string) => {
+  if (productId.startsWith('g:')) return (all ?? []).filter((r) => r.productId === productId).sort(byDefault);
+  const own = (all ?? []).filter((r) => r.productId === productId).sort(byDefault);
+  const group = (all ?? []).filter((r) => r.productId === groupKey(groupOf(productId).id)).sort(byDefault);
+  return [...own, ...group];
+};
 
 /** Scale a recipe to a quantity of pieces. */
 export function scale(r: Recipe, qty: number) {

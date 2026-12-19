@@ -11,8 +11,10 @@ import { ExpenseSheet } from './ExpenseSheet';
 import { CustomerSheet } from './CustomerSheet';
 import { PartnerSheet } from './PartnerSheet';
 import { ProductSheet } from './ProductSheet';
+import { GroupSheet } from './GroupSheet';
 import { ResetSheet } from './ResetSheet';
 import { PaymentSheet } from './PaymentSheet';
+import { QuickSaleSheet } from '../QuickSale';
 import { ProductionSheet } from './ProductionSheet';
 import { SettleSheet } from './SettleSheet';
 import { ProfileSheet } from './ProfileSheet';
@@ -29,13 +31,14 @@ import { PurchaseSheet } from './PurchaseSheet';
 import { ReceiveSheet } from './ReceiveSheet';
 import { MaterialUseSheet } from './MaterialUseSheet';
 import { MaterialSheet } from './MaterialSheet';
-import { Customer, Driver, Member, Product, ProductId } from '../../store/types';
+import { Customer, Driver, Member, Product, ProductGroup, ProductId } from '../../store/types';
 import { StockKind } from '../../store/store';
 
 export type SheetRequest =
   | { kind: 'production'; mode?: StockKind; productId?: ProductId }
-  | { kind: 'payment'; customer?: string }
+  | { kind: 'payment'; customer?: string; amount?: number }
   | { kind: 'expense' }
+  | { kind: 'quicksale' }
   | { kind: 'settle'; partnerId: string }
   | { kind: 'user'; user?: Member }
   | { kind: 'partner'; partnerId: string; onSaved?: () => void }
@@ -45,6 +48,7 @@ export type SheetRequest =
   | { kind: 'customer'; customer: Customer }
   | { kind: 'startDate' }
   | { kind: 'product'; product?: Product; copyOf?: Product }
+  | { kind: 'group'; group: ProductGroup }
   | { kind: 'reset' }
   | { kind: 'weather' }
   | { kind: 'showcase' }
@@ -99,6 +103,7 @@ const TITLES: Record<SheetRequest['kind'], { hi: string; en: string }> = {
   production: { hi: 'स्टॉक एंट्री', en: 'Stock entry' },
   payment: { hi: 'भुगतान जोड़ें', en: 'Add payment' },
   expense: { hi: 'खर्च जोड़ें', en: 'Add expense' },
+  quicksale: { hi: 'तुरंत बिक्री (बैग से)', en: 'Quick sale (from a bag)' },
   settle: { hi: 'वापसी दर्ज करें', en: 'Settle' },
   user: { hi: 'यूज़र', en: 'User' },
   partner: { hi: 'साझेदार का नाम', en: 'Partner name' },
@@ -108,6 +113,7 @@ const TITLES: Record<SheetRequest['kind'], { hi: string; en: string }> = {
   customer: { hi: 'ग्राहक', en: 'Customer' },
   startDate: { hi: 'डेटा कब से गिनें', en: 'Count data from' },
   product: { hi: 'उत्पाद', en: 'Product' },
+  group: { hi: 'उत्पाद समूह', en: 'Product group' },
   reset: { hi: 'डेटा रीसेट', en: 'Reset data' },
   weather: { hi: 'मौसम की जगह', en: 'Weather place' },
   showcase: { hi: 'शोकेस पेज', en: 'Showcase page' },
@@ -149,8 +155,9 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           showsVerticalScrollIndicator={false}
         >
           {req.kind === 'production' ? <ProductionSheet onDone={onClose} mode={req.mode} productId={req.productId} /> : null}
-          {req.kind === 'payment' ? <PaymentSheet initialCustomer={req.customer} onDone={onClose} /> : null}
+          {req.kind === 'payment' ? <PaymentSheet initialCustomer={req.customer} initialAmount={req.amount} onDone={onClose} /> : null}
           {req.kind === 'expense' ? <ExpenseSheet onDone={onClose} /> : null}
+          {req.kind === 'quicksale' ? <QuickSaleSheet onDone={onClose} /> : null}
           {req.kind === 'settle' ? <SettleSheet partnerId={req.partnerId} onDone={onClose} /> : null}
           {req.kind === 'user' ? <UserSheet user={req.user} onDone={onClose} /> : null}
           {req.kind === 'partner' ? (
@@ -162,6 +169,7 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           {req.kind === 'customer' ? <CustomerSheet customer={req.customer} onDone={onClose} /> : null}
           {req.kind === 'startDate' ? <StartDateSheet onDone={onClose} /> : null}
           {req.kind === 'product' ? <ProductSheet product={req.product} copyOf={req.copyOf} onDone={onClose} /> : null}
+          {req.kind === 'group' ? <GroupSheet group={req.group} onDone={onClose} /> : null}
           {req.kind === 'reset' ? <ResetSheet onDone={onClose} /> : null}
           {req.kind === 'weather' ? <WeatherSheet onDone={onClose} /> : null}
           {req.kind === 'showcase' ? <ShowcaseSheet onDone={onClose} /> : null}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BrandLogo } from './BrandLogo';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './Text';
@@ -216,12 +217,10 @@ export function AuthScreen() {
     <View style={wide ? styles.brandWide : undefined}>
       <View style={styles.topRow}>
         <View style={styles.logoRow}>
-          <View style={styles.logo}>
-            <Text style={styles.logoText}>{BRAND.letter}</Text>
-          </View>
+          <BrandLogo size={52} radius={14} style={shadow} />
           <View>
             <Text style={styles.logoName}>{BRAND.name}</Text>
-            <Text style={styles.logoSub}>{BRAND.short}</Text>
+            <Text style={styles.logoSub}>{BRAND.tagline.en}</Text>
           </View>
         </View>
         {!wide ? <LangSwitch compact /> : null}

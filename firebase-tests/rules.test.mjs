@@ -161,6 +161,50 @@ fix.set(doc(owner, 'meta/materialStock'), { stock: { cement: increment(4) } }, {
 await check('admin corrects usage and gives material back', assertSucceeds(fix.commit()));
 await check('usage records cannot be deleted', assertFails(deleteDoc(doc(owner, 'prodUse/m9'))));
 
+// order book: sales people place / change / cancel open orders; workers cannot; closed orders are history
+const order = { customer: 'Sharma Traders', customerId: 'c1', no: 'O-1219-ABC', lines: [{ productId: 'mug-1l-red', qty: 500, rate: 25 }], deliveryFee: 0, status: 'open', bookedLines: [], updatedAt: serverTimestamp() };
+await check('owner places an order', assertSucceeds(setDoc(doc(owner, 'orders/o1'), { ...stamp('owner'), ...order })));
+await check('worker cannot place an order', assertFails(setDoc(doc(worker, 'orders/o2'), { ...stamp('worker'), ...order })));
+await check('worker cannot read orders', assertFails(getDoc(doc(worker, 'orders/o1'))));
+await check('order needs at least one line', assertFails(setDoc(doc(owner, 'orders/o3'), { ...stamp('owner'), ...order, lines: [] })));
+await check('order cannot start confirmed', assertFails(setDoc(doc(owner, 'orders/o4'), { ...stamp('owner'), ...order, status: 'confirmed' })));
+await check('owner changes an open order', assertSucceeds(updateDoc(doc(owner, 'orders/o1'), { lines: [{ productId: 'mug-1l-red', qty: 600, rate: 25 }], dueDate: '2026-12-30', updatedAt: serverTimestamp() })));
+await check('order stamp cannot change', assertFails(updateDoc(doc(owner, 'orders/o1'), { byUid: 'someone' })));
+await check('owner cancels the order', assertSucceeds(updateDoc(doc(owner, 'orders/o1'), { status: 'cancelled', statusAt: 'x', statusBy: 'Owner', updatedAt: serverTimestamp() })));
+await check('cancelled order cannot reopen', assertFails(updateDoc(doc(owner, 'orders/o1'), { status: 'open' })));
+await check('admin sets production off days', assertSucceeds(setDoc(doc(owner, 'settings/production'), { offDays: [0], updatedAt: serverTimestamp() })));
+await check('worker reads production days', assertSucceeds(getDoc(doc(worker, 'settings/production'))));
+await check('worker cannot change production days', assertFails(setDoc(doc(worker, 'settings/production'), { offDays: [] })));
+
+// bags: numbered containers over product stock
+const bag = { no: 7, productId: 'mug-1l-red', qty: 50, status: 'filled', born: '2026-12-19T10:00:00.000Z', log: [], updatedAt: serverTimestamp() };
+await check('worker packs bag 007', assertSucceeds(setDoc(doc(worker, 'bags/007'), bag)));
+await check('same number cannot be made twice', assertFails(setDoc(doc(owner, 'bags/007'), { ...bag, born: '2026-12-19T11:00:00.000Z' })));
+await check('filled bag needs a product', assertFails(setDoc(doc(worker, 'bags/008'), { ...bag, no: 8, productId: null })));
+await check('worker takes pieces out', assertSucceeds(updateDoc(doc(worker, 'bags/007'), { qty: 20, updatedAt: serverTimestamp() })));
+await check('bag number cannot change', assertFails(updateDoc(doc(worker, 'bags/007'), { no: 9 })));
+await check('bag sent whole is gone', assertSucceeds(updateDoc(doc(worker, 'bags/007'), { qty: 0, status: 'gone', updatedAt: serverTimestamp() })));
+await check('gone bag is never reused', assertFails(updateDoc(doc(worker, 'bags/007'), { qty: 10, status: 'filled' })));
+await check('pending person cannot read bags', assertFails(getDoc(doc(sneaky, 'bags/007'))));
+await check('bag reserved for an order', assertSucceeds(setDoc(doc(worker, 'bags/011'), { ...bag, no: 11, lockedFor: { kind: 'order', id: 'o1', customer: 'Sharma Trades' }, inside: 12 })));
+await check('lock must name its customer', assertFails(setDoc(doc(worker, 'bags/013'), { ...bag, no: 13, lockedFor: { kind: 'order', id: 'o1' } })));
+await check('container holds bags, no product', assertSucceeds(setDoc(doc(worker, 'bags/012'), { ...bag, no: 12, kind: 'container', productId: null, qty: 50, lockedFor: { kind: 'order', id: 'o1', customer: 'Sharma Trades' } })));
+await check('plain bag still needs a product', assertFails(setDoc(doc(worker, 'bags/014'), { ...bag, no: 14, kind: 'bag', productId: null })));
+await check('unknown bag kind refused', assertFails(setDoc(doc(worker, 'bags/015'), { ...bag, no: 15, kind: 'box' })));
+await check('tag history entry written', assertSucceeds(setDoc(doc(worker, 'bagMoves/h1'), { ...stamp('worker'), no: 11, kind: 'lock', qty: 50, productId: 'mug-1l-red', customer: 'Sharma Trades' })));
+await check('tag history cannot be changed', assertFails(updateDoc(doc(worker, 'bagMoves/h1'), { qty: 1 })));
+await check('tag history needs a stamp', assertFails(setDoc(doc(worker, 'bagMoves/h2'), { no: 11, kind: 'lock', qty: 50, at: 'x', byUid: 'owner', via: { channel: 'app' }, createdAt: serverTimestamp() })));
+// GST bills and billing settings
+const inv = { ...stamp('owner'), key: 2026_00001, no: 'VPP/26-27/0001', type: 'b2b', customer: 'Sharma Trades', lines: [{ productId: 'mug-1l-red', qty: 10, rate: 20 }], total: 236, received: 0, gstRate: 18 };
+await check('seller makes a bill with its number as id', assertSucceeds(setDoc(doc(owner, 'invoices/inv-202600001'), inv)));
+await check('bill number cannot be used twice', assertFails(setDoc(doc(owner, 'invoices/inv-202600001'), inv)));
+await check('bill id must match its key', assertFails(setDoc(doc(owner, 'invoices/inv-999'), { ...inv, key: 202600002 })));
+await check('bill cannot be edited', assertFails(updateDoc(doc(owner, 'invoices/inv-202600001'), { total: 1 })));
+await check('worker cannot see bills', assertFails(getDoc(doc(worker, 'invoices/inv-202600001'))));
+await check('admin saves billing settings', assertSucceeds(setDoc(doc(owner, 'settings/billing'), { firmName: 'VPP', gstin: '', stateCode: '09', gstRate: 18, prefix: 'VPP', updatedAt: serverTimestamp() })));
+await check('worker cannot change billing settings', assertFails(setDoc(doc(worker, 'settings/billing'), { firmName: 'X', gstRate: 18, prefix: 'X' })));
+await check('GST rate above 28% refused', assertFails(setDoc(doc(owner, 'settings/billing'), { gstRate: 40, prefix: 'VPP' })));
+
 await env.cleanup();
 console.log(failed ? `\n${failed} rule check(s) FAILED` : '\nAll rule checks passed');
 process.exit(failed ? 1 : 0);

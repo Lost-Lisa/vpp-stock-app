@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Ellipse, G, Path, Rect } from 'react-native-svg';
 import { categoryOf, colourById, productById } from '../store/catalog';
-import { ProductId } from '../store/types';
+import { ProductCategory, ProductId } from '../store/types';
 import { ProductIcon } from './ProductIcon';
 
 /** Mix a #rrggbb colour with black (amount < 0) or white (amount > 0). */
@@ -58,15 +58,25 @@ function Part({ hex }: { hex: string }) {
   );
 }
 
-/** Small drawing of each product in its colour (vector, so it is sharp and costs nothing to load). */
-export function ProductArt({ productId, size = 56 }: { productId: ProductId; size?: number }) {
-  const p = productById(productId);
-  if (p.photoId || p.icon) return <ProductIcon icon={p.icon} photoId={p.photoId} width={size} height={size} radius={Math.round(size / 4)} />;
-  const hex = colourById(p.colour)?.hex ?? '#9a9c96';
-  const cat = categoryOf(p);
+/** Very light version of a colour (#rrggbb) for the backdrop behind a drawing. */
+export function tint(hex?: string, amount = 0.84): string {
+  if (!hex) return '#eef0e6';
+  return shade(hex, amount);
+}
+
+/** Drawing of a mug / cap / part in any colour: used for live previews while a colour is picked. */
+export function ColourArt({ category, colour, size = 56, label }: { category: ProductCategory; colour?: string; size?: number; label?: string }) {
+  const hex = colourById(colour)?.hex ?? '#9a9c96';
   return (
-    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel={p.nameEn}>
-      {cat === 'mug' ? <Mug hex={hex} /> : cat === 'cap' ? <Cap hex={hex} /> : <Part hex={hex} />}
+    <Svg width={size} height={size} viewBox="0 0 100 100" accessibilityLabel={label}>
+      {category === 'mug' ? <Mug hex={hex} /> : category === 'cap' ? <Cap hex={hex} /> : <Part hex={hex} />}
     </Svg>
   );
+}
+
+/** Small drawing of each product in its colour (vector, so it is sharp and costs nothing to load). */
+export function ProductArt({ productId, size = 56, drawn = false }: { productId: ProductId; size?: number; /** ignore photo / icon */ drawn?: boolean }) {
+  const p = productById(productId);
+  if (!drawn && (p.photoId || p.icon)) return <ProductIcon icon={p.icon} photoId={p.photoId} width={size} height={size} radius={Math.round(size / 4)} />;
+  return <ColourArt category={categoryOf(p)} colour={p.colour} size={size} label={p.nameEn} />;
 }

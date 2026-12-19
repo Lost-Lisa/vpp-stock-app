@@ -82,11 +82,11 @@ export const colors = (VIVID ? { ...baseColors, ...vividColors } : baseColors) a
 
 const baseRadius = {
   xs: 6,
-  sm: 10,
-  md: 15, // inputs, buttons
-  lg: 18, // cards
-  xl: 22, // hero
-  xxl: 28, // sheet top
+  sm: 12,
+  md: 16, // inputs, buttons
+  lg: 22, // cards
+  xl: 28, // hero
+  xxl: 30, // sheet top
   full: 999,
 } as const;
 
@@ -110,8 +110,9 @@ export const fonts = {
 
 export const spacing = { gutter: 20 } as const;
 
-export const shadow: ViewStyle = { boxShadow: VIVID ? '0 1px 2px rgba(31, 36, 33, 0.05)' : '0 6px 18px rgba(29, 48, 36, 0.06)' };
-export const shadowLg: ViewStyle = { boxShadow: VIVID ? '0 4px 12px rgba(31, 36, 33, 0.06)' : '0 14px 40px rgba(29, 48, 36, 0.10)' };
+// classic: two soft layers (a tight contact shadow + a wide ambient one) read as depth without grey haze
+export const shadow: ViewStyle = { boxShadow: VIVID ? '0 1px 2px rgba(31, 36, 33, 0.05)' : '0 1px 2px rgba(20, 44, 32, 0.05), 0 10px 28px -6px rgba(20, 44, 32, 0.09)' };
+export const shadowLg: ViewStyle = { boxShadow: VIVID ? '0 4px 12px rgba(31, 36, 33, 0.06)' : '0 2px 6px rgba(13, 59, 43, 0.10), 0 24px 48px -12px rgba(13, 59, 43, 0.32)' };
 
 const tabular: TextStyle['fontVariant'] = ['tabular-nums'];
 const f = (size: number, line: number, weight: TextStyle['fontWeight'], extra: TextStyle = {}): TextStyle => ({
@@ -124,12 +125,12 @@ const f = (size: number, line: number, weight: TextStyle['fontWeight'], extra: T
 
 // Devanagari needs generous line heights so matras never clip.
 const classicType = {
-  hTitle: f(28, 38, '800', { letterSpacing: -0.4, color: colors.foreground }),
+  hTitle: f(30, 40, '800', { letterSpacing: -0.6, color: colors.foreground }),
   hSub: f(14, 20, '400', { color: colors.mutedForeground }),
   eyebrow: f(12, 16, '700', { textTransform: 'uppercase', letterSpacing: 1, color: colors.mutedForeground }),
   labelEn: f(11, 16, '700', { textTransform: 'uppercase', letterSpacing: 0.8, color: colors.mutedForeground }),
   h2: f(19, 27, '800', { letterSpacing: -0.2, color: colors.foreground }),
-  bigNum: f(36, 46, '800', { letterSpacing: -0.6, fontVariant: tabular, color: colors.foreground }),
+  bigNum: f(38, 48, '800', { letterSpacing: -1, fontVariant: tabular, color: colors.foreground }),
   midNum: f(20, 28, '800', { fontVariant: tabular, color: colors.foreground }),
   body: f(15, 23, '400', { color: colors.foreground }),
   bodySemi: f(15, 23, '700', { color: colors.foreground }),

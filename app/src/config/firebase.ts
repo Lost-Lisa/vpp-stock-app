@@ -37,5 +37,5 @@ export const CHALLAN_PREFIX = 'VPP';
  * only ADD collections/fields, never rename or remove, and bump this with a migration in
  * store/migrations.ts. An older app opening a newer database is asked to update.
  */
-export const APP_SCHEMA = 3;
+export const APP_SCHEMA = 4;
 export const APP_VERSION = '1.0.0';

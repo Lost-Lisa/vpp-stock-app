@@ -4,6 +4,7 @@ import { Text } from './Text';
 import { useLang } from '../lib/lang';
 import { VIVID } from '../theme/design';
 import { colors, radius, shadow, spacing, type } from '../theme/tokens';
+import { dataAttr } from './WebPolish';
 
 /** English micro-label (uppercase Hind). */
 export function Label({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
@@ -41,7 +42,11 @@ export function Card({
   /** true = no inner padding (rows carry their own) */
   flush?: boolean;
 }) {
-  return <View style={[styles.card, flush && styles.cardFlush, style]}>{children}</View>;
+  return (
+    <View style={[styles.card, flush && styles.cardFlush, style]} {...dataAttr({ card: '' })}>
+      {children}
+    </View>
+  );
 }
 
 export function Hairline({ inset = false }: { inset?: boolean }) {

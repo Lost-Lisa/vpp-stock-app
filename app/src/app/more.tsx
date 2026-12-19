@@ -124,6 +124,18 @@ export default function MoreScreen() {
       <View style={styles.section}>
         <SectionHeader hi="सूचियाँ" en="Lists" />
         <Card flush style={styles.cardGap}>
+          {!VIVID && seeSales ? (
+            <>
+              <ListLink icon="target" title="ऑर्डर जाँच और उत्पादन लक्ष्य · Order check & targets" sub="स्टॉक, ETD, लागत, मुनाफ़ा, रोज़ का लक्ष्य · Stock, ETD, cost, profit, daily target" onPress={() => router.push('/orders')} />
+              <Hairline inset />
+              <ListLink icon="barcode" title="बैग और टैग · Bags & tags" sub="बैग में भरें, टैग छापें, स्कैन करें · Pack, print tags, scan" onPress={() => router.push('/bags')} />
+              <Hairline inset />
+              <ListLink icon="clipboard-text" title="बिल और GST · Billing & GST" sub="हमारा GSTIN, GST दर, बैंक, शर्तें · Our GSTIN, rate, bank, terms" onPress={() => router.push('/billing')} />
+              <Hairline inset />
+              <ListLink icon="target" title="बिक्री का नक्शा · Sales map" sub="तुरंत बिक्री कहाँ हुई · Where quick sales happened" onPress={() => router.push('/salesmap')} />
+              <Hairline inset />
+            </>
+          ) : null}
           {VIVID && seeSales ? (
             <>
               <ListLink icon="shopping-cart" title="बिक्री और ऑर्डर · Sales & orders" sub="नई बिक्री, डिलीवरी, ग्राहक खाता" onPress={() => router.navigate('/sales')} />

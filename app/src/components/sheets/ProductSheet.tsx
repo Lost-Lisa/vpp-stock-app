@@ -4,7 +4,7 @@ import { newId } from '../../lib/format';
 import { pickPhoto } from '../../lib/photo';
 import { usePhoto } from '../../lib/productPhoto';
 import { useSubmit } from '../../lib/useSubmit';
-import { categoryOf, colourById, COLOURS, PRODUCT_CATEGORIES, PRODUCT_ICONS } from '../../store/catalog';
+import { baseName, batchOf, categoryOf, colourById, COLOURS, groupOf, PRODUCT_CATEGORIES, PRODUCT_GROUPS, PRODUCT_ICONS, standardOf } from '../../store/catalog';
 import { useStore } from '../../store/store';
 import { Product, ProductCategory, RateUnit } from '../../store/types';
 import { PhIconName } from '../../theme/phIcons';
@@ -12,9 +12,12 @@ import { colors, radius, type } from '../../theme/tokens';
 import { ChoiceRow, FieldLabel, TextField } from '../Fields';
 import { Icon } from '../Icon';
 import { ProductPhoto } from '../ProductPhoto';
+import { ColourArt, tint } from '../ProductArt';
+import { SelectField } from '../Fields';
 import { Text } from '../Text';
 import { Button, ErrorNote } from '../ui';
 import { useSheets } from './SheetHost';
+import { VIVID } from '../../theme/design';
 
 const UNITS = [
   { id: 'pcs', label: 'pcs · नग' },
@@ -22,13 +25,6 @@ const UNITS = [
   { id: 'ft', label: 'ft · फुट' },
   { id: 'bag', label: 'bag · बोरी' },
 ];
-
-/** Name without its colour word: "Mug 1L Red" → "Mug 1L". */
-const baseName = (name: string, colour?: string) => {
-  const c = colourById(colour);
-  if (!c) return name;
-  return name.replace(new RegExp(`\\s*(${c.hi}|${c.en})\\s*$`, 'i'), '').trim();
-};
 
 /**
  * Admin: add a product or change one (names, colour, details, unit, low-stock level, rate, icon or
@@ -51,6 +47,12 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
   const [rateUnit, setRateUnit] = useState<RateUnit>(from?.rateUnit ?? 'perPiece');
   const [rate, setRate] = useState(from?.defaultRate ? String(from.defaultRate) : '');
   const [icon, setIcon] = useState<string | undefined>(product?.icon);
+  // group (Mug 1L …) and quality batch; '' = a new group named after this product
+  const [groupId, setGroupId] = useState<string>(from ? groupOf(from).id : '');
+  const group = PRODUCT_GROUPS.find((g) => g.id === groupId);
+  const [batchId, setBatchId] = useState<string>(from ? batchOf(from).id : '');
+  const batches = group?.batches ?? [];
+  const batch = batches.find((b) => b.id === batchId) ?? (group ? standardOf(group) : undefined);
   const pickColour = (id: string) => {
     const next = colour === id ? undefined : id;
     setColour(next);
@@ -101,6 +103,8 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
       defaultRate: rateN,
       icon,
       hidden: hidden || undefined,
+      groupId: VIVID ? product?.groupId : group?.id,
+      batchId: VIVID ? product?.batchId : group ? batch?.id : undefined,
     };
     if (await submit.run(() => saveProduct(p, photo))) onDone();
   };
@@ -112,6 +116,10 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
       <View style={styles.preview}>
         {shownPhoto ? (
           <Image source={{ uri: shownPhoto }} style={styles.photo} resizeMode="cover" />
+        ) : !VIVID && !icon && (photo === null || !product?.photoId) ? (
+          <View style={[styles.photo, styles.iconBox, { backgroundColor: tint(colourById(colour)?.hex) }]}>
+            <ColourArt key={colour ?? 'none'} category={category} colour={colour} size={84} />
+          </View>
         ) : product && !icon && photo !== null ? (
           <ProductPhoto productId={product.id} width={120} height={90} />
         ) : (
@@ -167,6 +175,24 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
       <TextField label="नाम अंग्रेज़ी में · Name in English" value={nameEn} onChangeText={(t) => { setNameEn(t); setError(''); }} maxLength={40} />
       <TextField label="विवरण · Details (size, colour…)" value={note} onChangeText={setNote} maxLength={60} multiline hint="जैसे 1 लीटर · 96 mm" />
       <ChoiceRow label="किस तरह का · Type" value={category} options={PRODUCT_CATEGORIES.map((c) => ({ id: c.id, label: `${c.hi} · ${c.en}` }))} onChange={setCategory} />
+      {VIVID ? null : (
+      <SelectField
+        label="समूह · Group (same item, other colours)"
+        value={groupId}
+        options={[
+          { value: '', label: 'नया समूह (इसी नाम से) · New group (this name)' },
+          ...PRODUCT_GROUPS.filter((g) => g.category === category || g.id === groupId).map((g) => ({ value: g.id, label: `${g.nameHi} · ${g.nameEn}` })),
+        ]}
+        onChange={(v) => {
+          setGroupId(v);
+          const g = PRODUCT_GROUPS.find((x) => x.id === v);
+          setBatchId(g ? standardOf(g).id : '');
+        }}
+      />
+      )}
+      {!VIVID && batches.length > 1 ? (
+        <ChoiceRow label="बैच (क्वालिटी) · Batch (quality)" value={batch?.id ?? ''} options={batches.map((b) => ({ id: b.id, label: b.nameHi ? `${b.nameHi} · ${b.name}` : b.name }))} onChange={setBatchId} />
+      ) : null}
       <ChoiceRow label="इकाई · Unit" value={unit} options={UNITS.some((u) => u.id === unit) ? UNITS : [...UNITS, { id: unit, label: unit }]} onChange={setUnit} />
       <TextField label="कम स्टॉक कब मानें · Low stock below" value={low} onChangeText={setLow} numeric />
       <ChoiceRow
@@ -178,7 +204,18 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
         ]}
         onChange={setRateUnit}
       />
-      <TextField label="सुझाया रेट ₹ · Suggested rate" value={rate} onChangeText={setRate} numeric hint={isNew ? 'रेट सूची में भी जुड़ेगा · also added to the price list' : 'रेट सूची अलग से बदलें · change the price list separately'} />
+      <TextField label="सुझाया रेट ₹ · Suggested rate" value={rate} onChangeText={setRate} numeric hint={!VIVID && group ? 'नए रंग को उसके बैच का रेट मिलेगा · a new colour gets its batch rate' : isNew ? 'रेट सूची में भी जुड़ेगा · also added to the price list' : 'रेट सूची अलग से बदलें · change the price list separately'} />
+      {!VIVID && group && !isNew ? (
+        <Button
+          variant="secondary"
+          hi="समूह और बैच बदलें"
+          en="Edit group & batches"
+          onPress={() => {
+            onDone();
+            setTimeout(() => sheets.open({ kind: 'group', group }), 250);
+          }}
+        />
+      ) : null}
 
       {!isNew ? (
         <Pressable onPress={() => setHidden(!hidden)} accessibilityRole="switch" accessibilityState={{ checked: hidden }} style={styles.hideRow}>

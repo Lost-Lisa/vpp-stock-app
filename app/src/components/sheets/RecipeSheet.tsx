@@ -7,7 +7,7 @@ import { parseAmount, rupee } from '../../lib/format';
 import { useBi } from '../../lib/lang';
 import { useSubmit } from '../../lib/useSubmit';
 import { useAuth } from '../../store/auth';
-import { PRODUCTS, productById } from '../../store/catalog';
+import { PRODUCT_GROUPS, PRODUCTS, productById, productGroupById } from '../../store/catalog';
 import { bumpMaterials, MatUnit, qtyText, rodKg, round3, toBase, UNIT_TEXT, useMaterialRates, useMaterials } from '../../store/materials';
 import { newRecipeId, perPieceText, ratioText, Recipe, recipeOps, rupee2, runningCost, useRecipes } from '../../store/recipes';
 import { colors, radius, type } from '../../theme/tokens';
@@ -51,7 +51,8 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
   const [note, setNote] = useState(recipe?.note ?? '');
   const [err, setErr] = useState('');
 
-  const product = productById(pid);
+  const target = pid.startsWith('g:') ? productGroupById(pid.slice(2)) : undefined;
+  const product = target ? { nameHi: `${target.nameHi} (सभी रंग)`, nameEn: `${target.nameEn} (all colours)` } : productById(pid);
   const batchQty = Math.round(parseAmount(batch));
   const setRow = (key: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
@@ -103,7 +104,7 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
       {recipe || productId ? (
         <Text style={type.bodyBold}>{bi(product.nameHi, product.nameEn)}</Text>
       ) : (
-        <SelectField label="उत्पाद · Product" value={pid} onChange={setPid} options={PRODUCTS.map((p) => ({ value: p.id, label: bi(p.nameHi, p.nameEn) }))} />
+        <SelectField label="उत्पाद · Product" value={pid} onChange={setPid} options={[...PRODUCT_GROUPS.map((g) => ({ value: `g:${g.id}`, label: bi(`${g.nameHi} · सभी रंग`, `${g.nameEn} · all colours`) })), ...PRODUCTS.map((p) => ({ value: p.id, label: bi(p.nameHi, p.nameEn) }))]} />
       )}
       <TextField label="तरीके का नाम · Variant name" value={name} onChangeText={setName} placeholder="Standard / Strong mix" maxLength={30} />
       <TextField label="एक बैच में पीस · Pieces per batch" value={batch} onChangeText={setBatch} keyboardType="number-pad" hint={bi('जैसे 1000 मग, 5000 ढक्कन', 'e.g. 1,000 mugs, 5,000 caps')} />

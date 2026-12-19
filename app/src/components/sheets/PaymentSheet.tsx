@@ -10,15 +10,17 @@ import { Button, ErrorNote } from '../ui';
 
 export function PaymentSheet({
   initialCustomer,
+  initialAmount,
   onDone,
 }: {
   initialCustomer?: string;
+  initialAmount?: number;
   onDone: () => void;
 }) {
   const { data, addPayment } = useStore();
   const list = useMemo(() => customers(data), [data]);
   const [customer, setCustomer] = useState(initialCustomer ?? '');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialAmount ? String(Math.round(initialAmount)) : '');
   const [mode, setMode] = useState<PayMode>('upi');
   const submit = useSubmit();
   const [errors, setErrors] = useState<{ customer?: string; amount?: string }>({});

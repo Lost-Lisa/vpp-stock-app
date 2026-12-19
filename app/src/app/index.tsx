@@ -9,6 +9,7 @@ import { useSheets } from '../components/sheets/SheetHost';
 import { StatusPill, stockState } from '../components/StockMeter';
 import { Text } from '../components/Text';
 import { TodayCarousel } from '../components/TodayCarousel';
+import { useHomeTargets } from '../store/targets';
 import { VisitCount } from '../components/VisitCount';
 import { Card, EmptyNote, FadeIn, Hairline, Label, Pair, SectionHeader } from '../components/ui';
 import { groupIN, hiDateLong, rupee, timeLabel } from '../lib/format';
@@ -18,22 +19,23 @@ import { usePeriodTotals } from '../store/period';
 import { useMood } from '../store/mood';
 import { FestiveHat } from '../components/FestiveLayer';
 import { useBi } from '../lib/lang';
-import { PRODUCTS } from '../store/catalog';
+import { colourById, PRODUCTS, visibleGroups } from '../store/catalog';
 import { customers, isLow, producedToday, recentActivity, salesToday, stockOf, totalDues } from '../store/selectors';
 import { useNow, useStore } from '../store/store';
 import { PermKey } from '../store/types';
 import { PhIconName } from '../theme/phIcons';
 import { VIVID } from '../theme/design';
-import { ProductArt } from '../components/ProductArt';
+import { ColourArt, ProductArt, tint } from '../components/ProductArt';
 import { ProductPhoto } from '../components/ProductPhoto';
 import { VividHome } from '../components/vivid/VividHome';
 import { colors, radius, shadow, type } from '../theme/tokens';
 import { BRAND } from '../config/brand';
 
-type QuickAction = 'production' | 'sale' | 'payment' | 'expense';
+type QuickAction = 'production' | 'sale' | 'quicksale' | 'payment' | 'expense';
 const QUICK: { icon: PhIconName; hi: string; en: string; action: QuickAction; perm: PermKey; tint: string }[] = [
   { icon: 'factory', hi: 'उत्पादन जोड़ें', en: 'Add production', action: 'production', perm: 'production', tint: colors.tileGreen },
   { icon: 'shopping-cart', hi: 'बिक्री जोड़ें', en: 'Add sale', action: 'sale', perm: 'sales', tint: colors.tileOrange },
+  { icon: 'barcode', hi: 'तुरंत बिक्री', en: 'Quick sale', action: 'quicksale', perm: 'sales', tint: colors.tileOrange },
   { icon: 'currency-inr', hi: 'भुगतान जोड़ें', en: 'Add payment', action: 'payment', perm: 'payments', tint: colors.tileBlue },
   { icon: 'receipt', hi: 'खर्च जोड़ें', en: 'Add expense', action: 'expense', perm: 'expenses', tint: colors.tileViolet },
 ];
@@ -81,6 +83,7 @@ function Dashboard() {
   const periods = usePeriodTotals(money);
   const weather = useWeather();
   const mood = useMood();
+  const targets = useHomeTargets();
 
   const onQuick = (a: QuickAction) => {
     if (a === 'sale') router.navigate('/sales');
@@ -114,7 +117,8 @@ function Dashboard() {
             {mood.greet ? <Text style={[type.bodySemi, styles.moodGreet]} numberOfLines={1}>{`${mood.emoji} ${bi(mood.greet.hi, mood.greet.en)}`}</Text> : null}
           </View>
           <TodayCarousel
-            onOpen={(p) => (p === 'dues' ? router.push('/customers') : router.push({ pathname: '/reports', params: { kind: p } }))}
+            targets={targets}
+            onOpen={(p) => (p === 'orders' ? router.push('/orders') : p === 'bags' ? router.push('/bags') : p === 'dues' ? router.push('/customers') : router.push({ pathname: '/reports', params: { kind: p } }))}
             periods={periods}
             money={money}
             produced={produced}
@@ -163,7 +167,40 @@ function Dashboard() {
         <View style={styles.sectionLine}>
           <SectionHeader hi="स्टॉक सारांश" en="Stock now" />
         </View>
-        <Card flush>
+        {VIVID ? null : (
+          <Card flush>
+            {visibleGroups().map(({ group, products }, i) => {
+              const total = products.reduce((n, p) => n + stockOf(data, p.id), 0);
+              const low = products.filter((p) => isLow(data, p.id)).length;
+              const top = products.reduce((b, p) => (stockOf(data, p.id) > stockOf(data, b.id) ? p : b), products[0]);
+              return (
+                <View key={group.id}>
+                  {i > 0 ? <Hairline inset /> : null}
+                  <Pressable onPress={() => router.navigate('/stock')} style={styles.stockRow} accessibilityRole="button" accessibilityLabel={`${group.nameEn} ${total}`}>
+                    <View style={[styles.groupArt, { backgroundColor: tint(colourById(top?.colour)?.hex) }]}>
+                      <ColourArt category={group.category} colour={top?.colour} size={44} />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={type.bodySemi} numberOfLines={1}>{`${group.nameHi} · ${group.nameEn}`}</Text>
+                      <View style={styles.dotRow}>
+                        {products.map((p) => {
+                          const st = stockState(p.id, stockOf(data, p.id));
+                          return <View key={p.id} style={[styles.cDot, { backgroundColor: colourById(p.colour)?.hex ?? colors.faint }, st !== 'ok' && { opacity: 0.35 }]} />;
+                        })}
+                        {low ? <Text style={[type.chip, { color: colors.warning }]}>{bi(`${low} कम`, `${low} low`)}</Text> : null}
+                      </View>
+                    </View>
+                    <View style={styles.right}>
+                      <Text style={type.midNum}>{groupIN(total)}</Text>
+                      <Text style={type.small}>{products[0]?.unit ?? 'pcs'}</Text>
+                    </View>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </Card>
+        )}
+        {VIVID ? <Card flush>
           {stockRows.map((p, i) => {
             const qty = stockOf(data, p.id);
             return (
@@ -191,7 +228,7 @@ function Dashboard() {
               </View>
             );
           })}
-        </Card>
+        </Card> : null}
       </View>
 
       {money ? (
@@ -269,6 +306,9 @@ function Dashboard() {
 }
 
 const styles = StyleSheet.create({
+  groupArt: { width: 56, height: 56, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  dotRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  cDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)' },
   moodRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -6, marginBottom: 14, paddingRight: 36, flexWrap: 'wrap' },
   moodText: { color: colors.cream },
   moodGreet: { color: colors.lime },

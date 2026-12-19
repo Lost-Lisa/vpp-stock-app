@@ -4,7 +4,8 @@ import { groupIN, rupee, rupeeShort } from '../lib/format';
 import { useBi, useLang } from '../lib/lang';
 import { timeLabel } from '../lib/format';
 import { PeriodTotals } from '../store/period';
-import { productById } from '../store/catalog';
+import { colourById, productById } from '../store/catalog';
+import { HomeTargets } from '../store/targets';
 import { colors, radius, type } from '../theme/tokens';
 import { VIVID } from '../theme/design';
 import { Text } from './Text';
@@ -19,7 +20,9 @@ export interface ProducedRow {
 }
 
 interface Props {
-  onOpen?: (page: 'production' | 'sales' | 'dues') => void;
+  onOpen?: (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags') => void;
+  /** classic: first slide with open orders, today's targets and pieces not in bags */
+  targets?: HomeTargets;
   produced: ProducedRow[];
   sales?: { total: number; received: number; orders: number };
   dues?: { amount: number; accounts: number; top?: { name: string; due: number } };
@@ -28,21 +31,23 @@ interface Props {
   money?: boolean;
 }
 
-// Slides slowly on its own. Once someone swipes (finger, mouse drag or trackpad) or taps a dot,
-// it stays on their page for 2 minutes before sliding again.
+// Slides on its own until the person moves it (swipe with finger, mouse drag, trackpad, or a dot).
+// After that it never moves by itself again while the app is open, even after leaving Home.
 const AUTO_MS = 12000;
-const PAUSE_AFTER_TOUCH_MS = 2 * 60 * 1000;
+let userSlid = false;
 const SWIPE_PX = 40;
 
 /** Today at a glance: business (production + sales + dues) → week/month. Swipe, tap the dots, or let it slide. */
-export function TodayCarousel({ produced, sales, dues, periods, money, onOpen }: Props) {
+export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, targets }: Props) {
   const { tr } = useLang();
   const bi = useBi();
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
   const ref = useRef<ScrollViewInstance>(null);
-  const touchedAt = useRef(0);
-  const pages = 1 + (periods ? 1 : 0);
+  /** when the carousel last scrolled itself, so its own scroll is not taken for a swipe */
+  const autoAt = useRef(0);
+  const lead = !VIVID && !!targets && (targets.seesOrders || targets.looseTotal > 0);
+  const pages = (lead ? 1 : 0) + 1 + (periods ? 1 : 0);
 
   const goTo = (i: number, animated = true) => {
     setIndex(i);
@@ -52,9 +57,10 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen }:
   useEffect(() => {
     if (pages < 2 || !width) return;
     const t = setInterval(() => {
-      if (Date.now() - touchedAt.current < PAUSE_AFTER_TOUCH_MS) return;
+      if (userSlid) return clearInterval(t);
       setIndex((i) => {
         const next = (i + 1) % pages;
+        autoAt.current = Date.now();
         ref.current?.scrollTo({ x: next * width, animated: true });
         return next;
       });
@@ -65,14 +71,23 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen }:
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
   const onEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) return;
-    touch(); // swiped by finger / trackpad: stay on this page a while
     setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
   };
-  const touch = () => (touchedAt.current = Date.now());
+  const touch = () => {
+    userSlid = true;
+  };
+  // any scroll the carousel did not start itself is the person sliding it (finger, trackpad)
+  // (resizing or loading lands exactly on a page; a swipe passes between pages)
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!width || userSlid || Date.now() - autoAt.current < 1200) return;
+    const x = e.nativeEvent.contentOffset.x;
+    const off = Math.abs(x - Math.round(x / width) * width);
+    if (off > 4) touch();
+  };
 
   // Web: drag with the mouse to swipe (fingers and trackpads already scroll it). A drag is not a tap.
   const draggedAt = useRef(0);
-  const open = (page: 'production' | 'sales' | 'dues') => {
+  const open = (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags') => {
     if (Date.now() - draggedAt.current < 400) return;
     onOpen?.(page);
   };
@@ -151,10 +166,15 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen }:
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={onEnd}
         onScrollEndDrag={onEnd}
-        onTouchStart={touch}
         onScrollBeginDrag={touch}
+        onScroll={onScroll}
         scrollEventThrottle={32}
       >
+        {lead && targets ? (
+          <View style={[styles.page, { width }]}>
+            <TargetsPage t={targets} open={open} />
+          </View>
+        ) : null}
         <View style={[styles.page, { width }]}>
           <Pressable onPress={() => open('production')} accessibilityRole="button" accessibilityLabel={tr('आज उत्पादन · Today produced')}>
             <Label style={styles.lbl}>आज उत्पादन · Produced today</Label>
@@ -217,6 +237,80 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen }:
         </View>
       ) : null}
     </View>
+  );
+}
+
+const dayShort = (s?: string) => {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+};
+
+/** Open orders → today's target per group → pieces still loose (not in any bag). */
+function TargetsPage({ t, open }: { t: HomeTargets; open: (p: 'orders' | 'bags') => void }) {
+  const bi = useBi();
+  const next = t.next;
+  const nextText = next
+    ? next.status === 'ready'
+      ? bi(`अगला: ${next.customer} · माल तैयार`, `Next: ${next.customer} · ready`)
+      : next.status === 'unknown'
+        ? bi(`अगला: ${next.customer}${next.due ? ` · ${dayShort(next.due)}` : ''}`, `Next: ${next.customer}${next.due ? ` · due ${dayShort(next.due)}` : ''}`)
+        : bi(`अगला: ${next.customer} · ETD ${dayShort(next.etd)}`, `Next: ${next.customer} · ETD ${dayShort(next.etd)}`)
+    : '';
+  return (
+    <>
+      {t.seesOrders ? (
+        <Pressable onPress={() => open('orders')} accessibilityRole="button" accessibilityLabel="Open orders and targets">
+          <Label style={styles.lbl}>{bi('खुले ऑर्डर · आज का लक्ष्य', "Open orders · today's target")}</Label>
+          <View style={styles.row}>
+            <Text style={[type.bigNum, styles.green]}>{groupIN(t.openOrders)}</Text>
+            <View style={styles.flex}>
+              <Text style={[type.small, styles.muted]} numberOfLines={1}>
+                {t.toMake ? bi(`${groupIN(t.toMake)} पीस बनाने हैं`, `${groupIN(t.toMake)} pcs still to make`) : bi('सब स्टॉक से पूरे', 'All covered by stock')}
+                {t.late ? bi(` · ${t.late} देर`, ` · ${t.late} late`) : ''}
+              </Text>
+              {nextText ? <Text style={[type.small, next?.status === 'late' ? styles.warn : styles.muted]} numberOfLines={1}>{nextText}</Text> : null}
+            </View>
+          </View>
+          {t.groups.slice(0, 2).map((g) => {
+            const pct = g.target ? Math.min(100, Math.round((g.made / g.target) * 100)) : 0;
+            return (
+              <View key={g.groupId} style={styles.tRow}>
+                <Text style={[type.small, styles.green, styles.tName]} numberOfLines={1}>{bi(g.nameHi, g.nameEn)}</Text>
+                <View style={[styles.bar, styles.tBar]}>
+                  <View style={[styles.barFill, { width: `${pct}%`, backgroundColor: pct >= 100 ? colors.leaf : g.over ? colors.gold : colors.lime }]} />
+                </View>
+                <Text style={[type.small, styles.green, styles.tNum]} numberOfLines={1}>{`${groupIN(g.made)} / ${groupIN(g.target)}`}</Text>
+              </View>
+            );
+          })}
+          {t.groups.length > 2 ? <Text style={[type.small, styles.muted]}>{bi(`+${t.groups.length - 2} और`, `+${t.groups.length - 2} more`)}</Text> : null}
+        </Pressable>
+      ) : null}
+      {t.looseTotal > 0 ? (
+        <>
+          {t.seesOrders ? <View style={styles.rule} /> : null}
+          <Pressable onPress={() => open('bags')} accessibilityRole="button" accessibilityLabel="Pieces not in bags">
+            <Label style={styles.lbl}>{bi('बैग में नहीं (खुला माल)', 'Not in bags (loose)')}</Label>
+            <View style={styles.row}>
+              <Text style={[type.midNum, styles.green]}>{groupIN(t.looseTotal)}</Text>
+              <View style={[styles.flex, styles.looseDots]}>
+                {t.loose.slice(0, 3).map((x) => {
+                  const p = productById(x.productId);
+                  return (
+                    <View key={x.productId} style={styles.looseItem}>
+                      <View style={[styles.looseDot, { backgroundColor: colourById(p.colour)?.hex ?? colors.cream78 }]} />
+                      <Text style={[type.small, styles.muted]} numberOfLines={1}>{`${bi(p.nameHi, p.nameEn)} ${groupIN(x.qty)}`}</Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+            <Text style={[type.small, styles.muted]}>{bi(`${t.bagsInUse} बैग भरे · बैग में भरने के लिए टैप करें`, `${t.bagsInUse} bags filled · tap to pack into bags`)}</Text>
+          </Pressable>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -285,6 +379,13 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row', gap: 12, marginTop: 6 },
   warn: { color: colors.lime },
   devices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  tRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  tName: { width: 84 },
+  tBar: { flex: 1, marginBottom: 0 },
+  tNum: { minWidth: 76, textAlign: 'right' },
+  looseDots: { gap: 2 },
+  looseItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  looseDot: { width: 9, height: 9, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(255,255,255,0.4)' },
   pRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 },
   pLabel: { flex: 1.3, minWidth: 0 },
   pVal: { flex: 1, textAlign: 'right' },

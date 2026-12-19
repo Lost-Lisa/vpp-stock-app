@@ -50,7 +50,7 @@ export default function MaterialsScreen() {
 
   const month = todayISO().slice(0, 7);
   const history = (recent ?? []).filter((p) => p.status !== 'ordered' && (filter === 'all' || p.materialId === filter));
-  const monthSpend = (recent ?? []).filter((p) => p.status === 'delivered' && (p.deliveredOn ?? p.orderedOn).startsWith(month)).reduce((s, p) => s + p.total, 0);
+  const monthSpend = (recent ?? []).filter((p) => p.status === 'delivered' && (p.deliveredOn ?? p.orderedOn ?? '').startsWith(month)).reduce((s, p) => s + p.total, 0);
 
   return (
     <Screen

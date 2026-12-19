@@ -1,6 +1,6 @@
 # Handover notes: VPP – Virendra Plastic Products
 
-Last updated 17 Dec 2026. This repo started as a copy of the Abhishek Enterprises (fly ash brick) app and
+Last updated 19 Dec 2026. This repo started as a copy of the Abhishek Enterprises (fly ash brick) app and
 was set up for an injection moulding firm.
 
 ## What changed from the brick app
@@ -24,6 +24,60 @@ Project `vpp-15cef` (number 600940493623), web app "VPP Stock". `app/src/config/
 web config. While `apiKey` is empty the app always runs in demo mode (data in the browser only). Sites:
 `https://vpp-15cef.web.app` and `https://vpp-15cef-vivid.web.app`.
 
+## Groups and batches (schema 4, 19 Dec 2026)
+- **Groups:** colours of the same item form a group (`Mug 1L`, `96 Cap`). Stored in `meta/catalog.groups`;
+  each product gains `groupId` + `batchId`. Product ids, stock, sales and history are unchanged.
+- **Batches = quality grades** inside a group (Standard, Premium, Economy…), each with a material
+  (raw material id, e.g. `pp`) and a quality label. One batch is the standard one; new colours join it.
+- **Rates:** a batch's rate is written to every colour in it (`meta/prices`, per product as before, so old
+  apps and sales keep working). Changing the group's Standard rate leaves colours in other batches alone.
+  Edit in More → Products → *Edit group*, or More → Price list (one rate per batch).
+- **Upgrade:** `MIGRATIONS[3]` in `store/migrations.ts` runs once when the admin opens the new app: it
+  only adds `groups`, `groupId`, `batchId`. Until then groups are worked out from product names
+  (`resolveGroups` in `store/catalog.ts`), so nothing breaks either way.
+- **Classic site only:** grouped Stock screen (pick a colour → the mug/cap drawing and the overview follow
+  it), grouped Home summary, grouped Products / Price list, visual refresh (`components/WebPolish.tsx`,
+  tokens), festival colours on every page's header card. The vivid site keeps its old screens.
+
+## Orders and production targets (classic, More → Order check & targets)
+- **Order check** (`app/orders.tsx`): customer, required-by date, lines (group → colour → qty, rate from
+  the price list). Shows live: from stock vs to make, ETD, late-by days, output needed per day vs the
+  group's output, raw material needed vs stock (after earlier orders), cost (recipes at purchase rates +
+  labour + other), profit and margin (only for people who can see money). Share quote, Place order.
+- **Order book:** `orders/{id}` status open → confirmed | cancelled. An open order changes no money or
+  stock; it counts toward targets. *Confirm as sale* books each line as a normal pending sale
+  (`SaleInput.extra` stores `bookedLines` in the same write), so dues and deliveries work as before.
+- **Planning** (`store/planner.ts`, pure): open sales (undelivered part) and open orders, sorted by date,
+  take free stock first; the rest queues per group at its output per working day. Output per day =
+  *Planned output* set in Edit group (`group.dailyCapacity`), else the average of the last 30 days'
+  production (≥3 days), else unknown. Off weekdays: `settings/production.offDays` (admin, default Sunday).
+- **Production targets** tab: per group today's target vs made today, total to make, per-day need to meet
+  every date, per colour orders / stock / to make.
+
+## Home first slide, logo and card details (classic)
+- Home's top card now opens on **Open orders · today's target** (`useHomeTargets` in `store/targets.ts`):
+  open orders, pieces still to make, late count, next order + ETD, today's made / target per group,
+  then **Not in bags (loose)** = stock − pieces in bags, top colours. Tap → Orders / Bags. People who
+  can't see sales only get the loose part (orders hold customers and rates).
+- Logo: `assets/brand/vpp-logo.png` (cropped from the firm's logo) via `components/BrandLogo.tsx` in the
+  sidebar, sign-in, opening screen and showcase. App icons / favicon are unchanged.
+- Visiting card details in `config/brand.ts` (`tagline`, `ranges`, `contact`): shown on the public
+  showcase page (contact people, email, address with map link) and the sign-in tagline.
+
+## Bags and tags (classic, More → Bags & tags; `app/bags.tsx`, `store/bags.ts`)
+- `bags/{no padded to 3}`: no, productId|null, qty, status filled|empty|gone, born, customer?, saleId?,
+  log (last 40). Doc id = the number, and `born` can't change, so two phones can't create the same
+  number (the app retries with the next one).
+- Bags are a layer over product stock: **loose = stock − pieces in bags**. Pack / move / to loose / top up
+  change no stock. *For a sale* records a normal delivery (stock down) with the bag change
+  (`DeliveryInput.extra`); *Reject* records a rejection. *Send whole bag* marks it **gone**: number
+  retired for good. Emptied bags are reused first (lowest number) when packing.
+- Pieces per bag: Edit group → *Pieces per bag* (`group.bagSize`); any bag can hold any product.
+- Tags: Code 128 barcode `VPP-BAG-007` (`components/Barcode.tsx`, checked with ZXing), printed via the
+  browser (only the tag sheet prints). Scanning: a USB/Bluetooth scanner types into the scan box + Enter;
+  the camera button appears where the browser has BarcodeDetector (Chrome on Android); or type the number.
+  Scanning a retired number says which customer it went to.
+
 ## Features (unchanged from the original)
 Production (1st/2nd half by time), stock add / reject, sales with deliveries and drivers, payments, dues,
 expenses paid by partners and settling them, price list, reports, activity, raw material purchases
@@ -43,7 +97,7 @@ commit message builds the Android apps. Status of each run: branch `ci-status`.
 ## Working on it locally
 ```
 cd app
-npx expo start --web --port 8081     # http://127.0.0.1:8081/?demo=1
+npx expo start --web --port 8082     # http://127.0.0.1:8082/?demo=1  (ALWAYS ?demo=1: the real config is filled in)
 ./node_modules/.bin/tsc --noEmit -p .  # type-check; then `git checkout -- app/tsconfig.json`
 ```
 
@@ -53,3 +107,16 @@ npx expo start --web --port 8081     # http://127.0.0.1:8081/?demo=1
 - Partners are "Owner" and "Partner": rename them in More → Partners.
 - The showcase page has no phone or address yet (More → Showcase page).
 - Masterbatch colours, mug and cap colours are a starting guess: add or hide as needed.
+
+## GST bills, bag locks, tag history (classic only)
+- **Reserve bags for an order** (Orders → Pack bags): bags get `lockedFor {kind:'order', id, customer}`, optionally inside one container tag. Locked bags count as "Packed & reserved"; it is still not a sale. Cancelling the order releases them to stock.
+- **Bills** (Sales → New bill, or Orders → Make bill): several items, B2B (rate + GST) or B2C (GST included), CGST/SGST or IGST by buyer state. B2B pieces must leave in bags; B2C may go loose. Bag suggestion order: the owner's bags, then full bags, then the nearest bag for the rest, with an optional top-up from loose. One commit writes the sales, the stock, the bags, the `invoices/inv-{key}` document and the customer GSTIN. Invoice numbers are `PREFIX/FY/0001`.
+- **PDF**: `/invoice?id=` (tax invoice) and `/invoice?order=` (order confirmation); A4 colour, stamp and signature boxes on B2B. `lib/printDoc.ts` prints only the sheet.
+- **Billing & GST** (More, admin): `settings/billing`, which holds the GSTIN, the default 18% rate, HSN, prefix, bank details and terms.
+- **Tag history**: every bag change also writes `bagMoves/{id}` (never edited); see the Bags → Tag history tab.
+- Rules and tests: `bags` (kind, lockedFor, inside), `bagMoves`, `invoices`, `settings/billing`, plus customer gstin, stateCode and billAddress.
+- **Quick sale** (Bags → open a bag → Quick sale): enter name, phone and pieces; it makes a B2C bill from that bag and saves the browser's location in `sale.geo`. These sales show on **Sales map** (`/salesmap`, Leaflet/OSM loaded from unpkg, web only).
+- **Sales page**: today's sales are grouped into one card per customer, sorted open → delivered → finished. "Take payment ₹X" opens Add payment with the amount filled in. Once everything is delivered and the customer's dues are covered, **Finish** sets `finished` on those sales (the rules allow finished, finishedAt and finishedBy).
+- **Printing**: `printDoc()` opens the document alone in a new tab, and that tab starts the print dialog by itself.
+- **Recipes by group**: a recipe saved with productId `g:<groupId>` covers every colour in the group; a recipe for one colour overrides it (`recipesFor`).
+- **Reports**: filter by group, then by colour; the "All" view adds a table of produced and sold per group.

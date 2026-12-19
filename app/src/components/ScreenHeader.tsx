@@ -8,6 +8,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLang } from '../lib/lang';
 import { colors, radius, shadowLg, spacing, type } from '../theme/tokens';
 import { Text } from './Text';
+import { useMood } from '../store/mood';
+import { dataAttr } from './WebPolish';
 
 interface Props {
   title: string;
@@ -37,6 +39,9 @@ export function ScreenHeader({ title, subtitle, eyebrow, right, back, children, 
   // In single-language mode the subtitle often just repeats the title: hide it then.
   const showSub = !!subtitle && tr(subtitle).toLowerCase() !== tr(title).toLowerCase();
   const wide = useWindowDimensions().width >= 900;
+  const mood = useMood();
+  // festivals colour every page's hero card, not only Home (classic site)
+  const festive = !VIVID && mood.skin ? mood.colors : undefined;
 
   if (VIVID && !wide) {
     return (
@@ -86,13 +91,19 @@ export function ScreenHeader({ title, subtitle, eyebrow, right, back, children, 
       </View>
       {children ? (
         <LinearGradient
-          colors={heroColors ?? (VIVID ? [colors.primary, colors.primary] : [colors.primary, colors.primary2, colors.primary3])}
+          colors={heroColors ?? festive ?? (VIVID ? [colors.primary, colors.primary] : [colors.primary, colors.primary2, colors.primary3])}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={[styles.hero, WEB_CLIP]}
         >
-          {VIVID ? null : <View style={styles.glow} pointerEvents="none" />}
-          {heroDecor ? <Text style={styles.decor} pointerEvents="none">{heroDecor}</Text> : null}
+          {VIVID ? null : (
+            <>
+              <View style={styles.glow} pointerEvents="none" />
+              <View style={styles.glow2} pointerEvents="none" />
+              <View style={styles.sheen} pointerEvents="none" {...dataAttr({ sheen: '' })} />
+            </>
+          )}
+          {heroDecor ?? (festive ? mood.emoji : undefined) ? <Text style={styles.decor} pointerEvents="none">{heroDecor ?? mood.emoji}</Text> : null}
           {children}
         </LinearGradient>
       ) : null}
@@ -118,6 +129,8 @@ const styles = StyleSheet.create({
   sub: { marginTop: 4 },
   hero: { borderRadius: radius.xl, padding: 20, marginTop: 20, overflow: 'hidden', ...shadowLg },
   decor: { position: 'absolute', right: 14, top: 8, fontSize: 30, opacity: 0.9 },
+  glow2: { position: 'absolute', width: 180, height: 180, borderRadius: 90, left: -60, bottom: -110, backgroundColor: 'rgba(232, 201, 87, 0.12)' },
+  sheen: { position: 'absolute', top: -40, bottom: -40, left: 0, width: 70, backgroundColor: 'rgba(255, 255, 255, 0.06)', transform: [{ translateX: -200 }] },
   glow: {
     position: 'absolute',
     width: 220,

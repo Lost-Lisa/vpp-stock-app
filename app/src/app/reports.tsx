@@ -9,7 +9,7 @@ import { Card, Chip, FadeIn, Hairline, Label, Skeleton } from '../components/ui'
 import { groupIN, rupee } from '../lib/format';
 import { MoneyBucket, StockBucket, sumMap } from '../store/aggregates';
 import { useAuth } from '../store/auth';
-import { PRODUCTS, productById } from '../store/catalog';
+import { colourById, groupOf, productById, productGroupById, visibleGroups } from '../store/catalog';
 import { Grain, useStore } from '../store/store';
 import { ProductId } from '../store/types';
 import { colors, type } from '../theme/tokens';
@@ -97,7 +97,7 @@ function ReportsScreen() {
   const initial = (allowed.find((k) => k.id === params.kind)?.id ?? 'production') as Kind;
   const [kind, setKind] = useState<Kind>(initial);
   const [grain, setGrain] = useState<Grain>('daily');
-  const [product, setProduct] = useState<ProductId | 'all'>('all');
+  const [product, setProduct] = useState<ProductId | 'all'>('all'); // 'all', a product id, or g:<groupId>
   const [docs, setDocs] = useState<Record<string, StockBucket | MoneyBucket> | null>(null);
   const [error, setError] = useState('');
 
@@ -120,7 +120,8 @@ function ReportsScreen() {
 
   const bars = useMemo(() => {
     if (!docs) return [];
-    const one = (m?: Partial<Record<string, number>>) => (product === 'all' ? sumMap(m) : (m?.[product] ?? 0));
+    const one = (m?: Partial<Record<string, number>>) =>
+      product === 'all' ? sumMap(m) : product.startsWith('g:') ? Object.entries(m ?? {}).reduce((x, [pid, v]) => x + (groupOf(pid).id === product.slice(2) ? (v ?? 0) : 0), 0) : (m?.[product] ?? 0);
     return bucketize(grain, docs, (b) => {
       if (kind === 'production') return [one(b.produced), one(b.sold)];
       if (kind === 'sales') return [b.sales ?? 0, b.received ?? 0];
@@ -152,9 +153,21 @@ function ReportsScreen() {
       {kind === 'production' ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.gap]}>
           <Chip label="सभी · All" tone={product === 'all' ? 'ok' : 'neutral'} onPress={() => setProduct('all')} />
-          {PRODUCTS.map((p) => (
-            <Chip key={p.id} label={p.nameHi} tone={product === p.id ? 'ok' : 'neutral'} onPress={() => setProduct(p.id)} />
+          {visibleGroups().map(({ group: g }) => (
+            <Chip key={g.id} label={g.nameHi} tone={product === `g:${g.id}` || (product !== 'all' && !product.startsWith('g:') && groupOf(product).id === g.id) ? 'ok' : 'neutral'} onPress={() => setProduct(`g:${g.id}`)} />
           ))}
+        </ScrollView>
+      ) : null}
+      {kind === 'production' && product !== 'all' ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.gap]}>
+          {(() => {
+            const gid = product.startsWith('g:') ? product.slice(2) : groupOf(product).id;
+            const ps = visibleGroups().find((x) => x.group.id === gid)?.products ?? [];
+            return [
+              <Chip key="all" label="सभी रंग · All colours" tone={product === `g:${gid}` ? 'ok' : 'neutral'} onPress={() => setProduct(`g:${gid}`)} />,
+              ...ps.map((p) => <Chip key={p.id} label={colourById(p.colour)?.hi ?? p.nameHi} tone={product === p.id ? 'ok' : 'neutral'} onPress={() => setProduct(p.id)} />),
+            ];
+          })()}
         </ScrollView>
       ) : null}
 
@@ -216,8 +229,49 @@ function ReportsScreen() {
             ))}
         </Card>
       ) : null}
-      {kind === 'production' && product !== 'all' ? <Text style={[type.small, styles.gap]}>{productById(product).nameEn}</Text> : null}
+      {kind === 'production' && product !== 'all' ? <Text style={[type.small, styles.gap]}>{product.startsWith('g:') ? productGroupById(product.slice(2))?.nameEn : productById(product).nameEn}</Text> : null}
+      {kind === 'production' && product === 'all' && docs ? <GroupTotals docs={docs} /> : null}
     </Screen>
+  );
+}
+
+/** Produced and sold per product group over the loaded period. */
+function GroupTotals({ docs }: { docs: Record<string, StockBucket | MoneyBucket> }) {
+  const rows = new Map<string, { made: number; sold: number }>();
+  for (const b of Object.values(docs) as StockBucket[]) {
+    for (const [pid, v] of Object.entries(b.produced ?? {})) {
+      const g = groupOf(pid).id;
+      rows.set(g, { made: (rows.get(g)?.made ?? 0) + (v ?? 0), sold: rows.get(g)?.sold ?? 0 });
+    }
+    for (const [pid, v] of Object.entries(b.sold ?? {})) {
+      const g = groupOf(pid).id;
+      rows.set(g, { made: rows.get(g)?.made ?? 0, sold: (rows.get(g)?.sold ?? 0) + (v ?? 0) });
+    }
+  }
+  if (!rows.size) return null;
+  return (
+    <Card flush style={styles.gapLg}>
+      <View style={styles.insight}>
+        <Text style={[type.bodySemi, { color: colors.primary }]}>ग्रुप के हिसाब से · By group</Text>
+      </View>
+      <View style={styles.listRow}>
+        <Text style={[type.small, styles.flex]}>ग्रुप · Group</Text>
+        <Text style={[type.small, styles.bCol]}>बिक्री · Sold</Text>
+        <Text style={[type.small, styles.bCol]}>बना · Made</Text>
+      </View>
+      {[...rows.entries()]
+        .sort((a, b) => b[1].made - a[1].made)
+        .map(([g, v]) => (
+          <View key={g}>
+            <Hairline inset />
+            <View style={styles.listRow}>
+              <Text style={[type.body, styles.flex]}>{productGroupById(g)?.nameEn ?? g}</Text>
+              <Text style={[type.small, styles.bCol]}>{groupIN(v.sold)}</Text>
+              <Text style={[type.num, styles.bCol]}>{groupIN(v.made)}</Text>
+            </View>
+          </View>
+        ))}
+    </Card>
   );
 }
 

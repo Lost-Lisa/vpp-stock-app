@@ -11,6 +11,8 @@ import { Icon } from './Icon';
 import { Text } from './Text';
 import { useOnline } from '../lib/online';
 import { type } from '../theme/tokens';
+import { LinearGradient } from 'expo-linear-gradient';
+import { VIVID } from '../theme/design';
 
 /** Placeholder that has the same shape as a screen, shown until the first data arrives. */
 function ScreenSkeleton() {
@@ -37,6 +39,13 @@ export function Screen({ header, children }: { header: React.ReactNode; children
   const online = useOnline();
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.root, skin ? { backgroundColor: skin.bg } : null]}>
+      {VIVID ? null : (
+        <LinearGradient
+          pointerEvents="none"
+          colors={[skin ? `${skin.accent}2e` : 'rgba(216, 230, 183, 0.55)', skin ? `${skin.accent}00` : 'rgba(216, 230, 183, 0)']}
+          style={styles.glow}
+        />
+      )}
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scroll}
@@ -69,6 +78,7 @@ export function Screen({ header, children }: { header: React.ReactNode; children
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
+  glow: { position: 'absolute', top: 0, left: 0, right: 0, height: 340 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.destructive, paddingHorizontal: 16, paddingVertical: 10, marginHorizontal: 12, marginTop: 10, borderRadius: 12 },
   offlineText: { color: colors.white, flex: 1 },
   scroll: { paddingBottom: 32 },
