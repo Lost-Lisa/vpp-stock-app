@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../Text';
 import { groupIN, parseAmount, timeLabel } from '../../lib/format';
 import { useSubmit } from '../../lib/useSubmit';
 import { useAuth } from '../../store/auth';
-import { colourById, groupOf, halfLabel, PRODUCTS, productById, REJECT_REASONS, visibleGroups } from '../../store/catalog';
+import { halfLabel, PRODUCTS, productById, REJECT_REASONS } from '../../store/catalog';
 import { producers, stockOf } from '../../store/selectors';
 import { halfOf, StockKind, useNow, useStore } from '../../store/store';
 import { ProductId, RejectReason } from '../../store/types';
@@ -12,6 +12,7 @@ import { colors, radius, type } from '../../theme/tokens';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { Button, ErrorNote, Label } from '../ui';
 import { ProductionUse } from '../ProductionUse';
+import { ProductPicker } from '../ProductPicker';
 import { prodUseOps, UsePlan } from '../../store/recipes';
 import { bumpMaterials, todayISO } from '../../store/materials';
 import { useMachines } from '../../store/machines';
@@ -73,31 +74,7 @@ export function ProductionSheet({ onDone, mode, productId: fixed }: { onDone: ()
       {fixed ? (
         <Text style={type.bodySemi}>{`${productById(fixed).nameHi} · ${productById(fixed).nameEn}`}</Text>
       ) : (
-        <>
-          <SelectField
-            label="माल का ग्रुप · Product group"
-            value={groupOf(productId).id}
-            onChange={(g) => {
-              const first = visibleGroups().find((x) => x.group.id === g)?.products[0];
-              if (first) setProductId(first.id);
-            }}
-            options={visibleGroups().map(({ group: g, products }) => ({ value: g.id, label: `${g.nameHi} · ${g.nameEn}`, sub: `${products.length} रंग · colours` }))}
-          />
-          <Label>{'रंग · Colour'}</Label>
-          <View style={styles.colours}>
-            {(visibleGroups().find((x) => x.group.id === groupOf(productId).id)?.products ?? []).map((p) => {
-              const c = colourById(p.colour);
-              const on = p.id === productId;
-              return (
-                <Pressable key={p.id} onPress={() => setProductId(p.id)} accessibilityRole="button" accessibilityLabel={p.nameEn} style={[styles.colour, on && styles.colourOn]}>
-                  <View style={[styles.swatch, { backgroundColor: c?.hex ?? colors.faint }]} />
-                  <Text style={type.small}>{c ? c.en : p.nameEn}</Text>
-                  <Text style={[type.chip, { color: colors.mutedForeground }]}>{groupIN(stockOf(data, p.id))}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </>
+        <ProductPicker value={productId} onChange={setProductId} stock={(id) => stockOf(data, id)} />
       )}
       {kind === 'production' && active.length ? (
         <ChoiceRow

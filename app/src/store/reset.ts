@@ -64,9 +64,10 @@ export async function resetData(groups: ResetGroup[], startDay: string, by: { ui
   else if (g.has('sales')) plan.push({ col: 'movements', keep: (d) => d.type !== 'sale' });
   if (g.has('sales')) plan.push({ col: 'sales' }, { col: 'deliveries' }, { col: 'invoices' });
   if (g.has('orders')) plan.push({ col: 'orders' }, { col: 'bags' }, { col: 'bagMoves' });
-  if (g.has('materials')) plan.push({ col: 'purchases' }, { col: 'materialMoves' }, { col: 'prodUse' });
+  if (g.has('materials')) plan.push({ col: 'purchases' }, { col: 'materialMoves' }, { col: 'prodUse' }, { col: 'supplierPayments' }, { col: 'partyMaterial' });
   if (g.has('recipes')) plan.push({ col: 'recipes' });
-  if (g.has('payments')) plan.push({ col: 'payments' });
+  if (g.has('orders')) plan.push({ col: 'moulds' }, { col: 'trials' }, { col: 'trialInvoices' });
+  if (g.has('payments')) plan.push({ col: 'payments' }, { col: 'paymentProofs' }, { col: 'cashDeposits' }, { col: 'cashUses' });
   if (g.has('expenses')) plan.push({ col: 'expenses' }, { col: 'repayments' });
   if (g.has('people')) plan.push({ col: 'customers' }, { col: 'drivers' });
   // single setup documents put back to their starting state (backed up first like the rest)

@@ -88,8 +88,10 @@ function MainTabs() {
         }}
       >
         <Tabs.Screen name="index" options={{ title: 'होम' }} />
+        <Tabs.Screen name="trials" options={{ title: 'ट्रायल' }} />
         <Tabs.Screen name="stock" options={{ title: 'स्टॉक' }} />
         <Tabs.Screen name="sales" options={{ title: 'बिक्री' }} />
+        <Tabs.Screen name="approvals" options={{ title: 'मंज़ूरी' }} />
         <Tabs.Screen name="accounts" options={{ title: 'हिसाब' }} />
         <Tabs.Screen name="reports" options={{ title: 'रिपोर्ट' }} />
         <Tabs.Screen name="more" options={{ title: 'और' }} />
@@ -108,6 +110,10 @@ function MainTabs() {
         <Tabs.Screen name="billing" options={{ title: 'GST' }} />
         <Tabs.Screen name="salesmap" options={{ title: 'नक्शा' }} />
         <Tabs.Screen name="machines" options={{ title: 'मशीन' }} />
+        <Tabs.Screen name="statement" options={{ title: 'स्टेटमेंट' }} />
+        <Tabs.Screen name="company" options={{ title: 'कंपनी' }} />
+        <Tabs.Screen name="ledger" options={{ title: 'खाता' }} />
+        <Tabs.Screen name="cash" options={{ title: 'नकद' }} />
       </Tabs>
     </SheetHost>
   );

@@ -19,7 +19,7 @@ export interface TodayFlow {
 export function todayFlow(data: AppData, productId: ProductId, now: Date): TodayFlow {
   const flow: TodayFlow = { produced: 0, added: 0, sold: 0, rejected: 0, byHalf: { 1: 0, 2: 0 } };
   for (const m of data.movements) {
-    if (m.productId !== productId || !isSameDay(new Date(m.at), now)) continue;
+    if (m.productId !== productId || !isSameDay(new Date(m.at), now) || m.approval === 'rejected') continue;
     if (m.type === 'production') {
       flow.produced += m.qty;
       flow.byHalf[m.half === 2 ? 2 : 1] += m.qty;

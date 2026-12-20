@@ -73,7 +73,7 @@ export const ADDED_LATER: ProductId[] = [];
 
 let all: Product[] = BUILTIN_PRODUCTS.slice();
 /** Products shown in lists and pickers (not hidden). Updated in place when the catalog loads. */
-export const PRODUCTS: Product[] = all.filter((p) => !p.hidden);
+export const PRODUCTS: Product[] = all.filter((p) => !p.hidden && !p.deleted);
 /** Groups (Mug 1L, 96 Cap …) with their batches. Updated in place when the catalog loads. */
 export const PRODUCT_GROUPS: ProductGroup[] = [];
 const groupOfId = new Map<ProductId, string>();
@@ -81,8 +81,18 @@ const groupOfId = new Map<ProductId, string>();
 /** Called by the store whenever meta/catalog is read. */
 export function setCatalog(list: Product[] | null, groups?: ProductGroup[] | null): void {
   all = list && list.length ? list : BUILTIN_PRODUCTS.slice();
-  PRODUCTS.splice(0, PRODUCTS.length, ...all.filter((p) => !p.hidden));
+  PRODUCTS.splice(0, PRODUCTS.length, ...all.filter((p) => !p.hidden && !p.deleted));
   const g = resolveGroups(all, groups ?? null);
+  // a coloured product in a group with batch types is named "<group> <batch> <colour>" ("Mug 1L Virgin Red")
+  all = all.map((p) => {
+    const c = colourById(p.colour);
+    const grp = g.groups.find((x) => x.id === g.byProduct.get(p.id));
+    if (!c || !grp) return p;
+    const b = grp.batches.find((x) => x.id === p.batchId) ?? grp.batches.find((x) => x.standard) ?? grp.batches[0];
+    if (!b || !(grp.batches.length > 1 || b.materialType)) return p;
+    return { ...p, nameEn: `${grp.nameEn} ${b.name} ${c.en}`, nameHi: `${grp.nameHi || grp.nameEn} ${b.nameHi || b.name} ${c.hi}` };
+  });
+  PRODUCTS.splice(0, PRODUCTS.length, ...all.filter((p) => !p.hidden && !p.deleted));
   PRODUCT_GROUPS.splice(0, PRODUCT_GROUPS.length, ...g.groups);
   groupOfId.clear();
   for (const [k, v] of g.byProduct) groupOfId.set(k, v);
@@ -190,11 +200,28 @@ export const batchOf = (p: Product | ProductId): Batch => {
 
 /** Colours (products) of a group, in catalog order. */
 export const productsInGroup = (groupId: string, includeHidden = false): Product[] =>
-  (includeHidden ? all : PRODUCTS).filter((p) => groupOfId.get(p.id) === groupId);
+  (includeHidden ? all.filter((p) => !p.deleted) : PRODUCTS).filter((p) => groupOfId.get(p.id) === groupId);
 
 /** Groups that have at least one visible product, with those products. */
 export const visibleGroups = (): { group: ProductGroup; products: Product[] }[] =>
   PRODUCT_GROUPS.map((group) => ({ group, products: productsInGroup(group.id) })).filter((x) => x.products.length > 0);
+
+/** Whether a group's products are named with their batch ("Mug 1L Virgin Red"): more than one batch, or a material type set. */
+export const showsBatch = (g: ProductGroup, b: Batch) => g.batches.length > 1 || !!b.materialType;
+/** Group + batch, e.g. "Mug 1L Virgin" (just "Mug 1L" for a plain single-batch group). */
+export const lineName = (g: ProductGroup, b: Batch, hi = false) => {
+  const gn = hi ? g.nameHi || g.nameEn : g.nameEn;
+  const bn = hi ? b.nameHi || b.name : b.name;
+  return showsBatch(g, b) ? `${gn} ${bn}` : gn;
+};
+/** Full name of a product: group, batch, colour — "Mug 1L Virgin Red". */
+export const productTitle = (p: Product | ProductId, hi = false) => {
+  const prod = typeof p === 'string' ? productById(p) : p;
+  const g = groupOf(prod);
+  const c = colourById(prod.colour);
+  if (!c) return hi ? prod.nameHi : prod.nameEn;
+  return `${lineName(g, batchOf(prod), hi)} ${hi ? c.hi : c.en}`;
+};
 
 /** Products of one batch of a group (the standard batch also takes products with no batch set). */
 export const productsInBatch = (g: ProductGroup, batchId: string, includeHidden = false): Product[] =>
@@ -259,6 +286,8 @@ export const PERM_LIST: { id: PermKey; hi: string; en: string }[] = [
   { id: 'deliver', hi: 'डिलीवरी दर्ज करना', en: 'Record deliveries' },
   { id: 'recipes', hi: 'कच्चा माल प्रति उत्पाद बदलना', en: 'Edit raw material per product' },
   { id: 'reports', hi: 'रिपोर्ट देखना', en: 'See reports' },
+  { id: 'trials', hi: 'मोल्ड ट्रायल', en: 'Mould trials' },
+  { id: 'approve', hi: 'मंज़ूरी देना (उत्पादन, ऑर्डर रद्द, नकद ख़र्च)', en: 'Approvals (production, order cancel, cash spending)' },
 ];
 
 /** New permissions nobody has set yet follow the older one they were split from, so nothing changes until the admin decides. */
@@ -271,17 +300,18 @@ export const PERM_FALLBACK: Partial<Record<PermKey, (p: Perms) => boolean>> = {
   reports: () => true,
 };
 
-const ALL: Perms = { production: true, stockAdd: true, sales: true, payments: true, expenses: true, seeMoney: true, enterForOthers: true, settle: true, setPrices: true, materials: true, orders: true, bags: true, billing: true, deliver: true, recipes: true, reports: true };
+const ALL: Perms = { production: true, stockAdd: true, sales: true, payments: true, expenses: true, seeMoney: true, enterForOthers: true, settle: true, setPrices: true, materials: true, orders: true, bags: true, billing: true, deliver: true, recipes: true, reports: true, trials: true, approve: true };
 const MANAGER: Perms = { ...ALL, setPrices: false };
 export const GROUPS: { id: GroupId; hi: string; en: string; perms: Perms }[] = [
   { id: 'owner', hi: 'मालिक', en: 'Owner', perms: ALL },
   { id: 'manager', hi: 'मैनेजर', en: 'Manager', perms: MANAGER },
+  { id: 'approver', hi: 'मंज़ूरी देने वाला', en: 'Approver', perms: { approve: true, seeMoney: true, orders: true, reports: true } },
   { id: 'sales', hi: 'बिक्री', en: 'Sales', perms: { sales: true, payments: true, seeMoney: true, orders: true, bags: true, billing: true, deliver: true, reports: true } },
   { id: 'worker', hi: 'मज़दूर', en: 'Worker', perms: { production: true, bags: true } },
   { id: 'viewer', hi: 'सिर्फ़ देखना', en: 'Viewer', perms: { seeMoney: true, reports: true } },
   { id: 'custom', hi: 'अपने हिसाब से', en: 'Custom', perms: {} },
 ];
-export const groupById = (id: GroupId) => GROUPS.find((g) => g.id === id) ?? GROUPS[5];
+export const groupById = (id: GroupId) => GROUPS.find((g) => g.id === id) ?? GROUPS[GROUPS.length - 1];
 
 export const DEFAULT_PARTNERS = [
   { id: 'p-owner', nameHi: 'मालिक', roleHi: 'मालिक', roleEn: 'Owner' },

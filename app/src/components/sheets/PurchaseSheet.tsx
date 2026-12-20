@@ -18,7 +18,7 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
   const { recent } = usePurchases(true);
   const stamp = useStamp();
   const submit = useSubmit();
-  const [mid, setMid] = useState(materialId ?? 'flyash');
+  const [mid, setMid] = useState(materialId ?? 'pp');
   const m = materials.find((x) => x.id === mid) ?? materials[0];
   const [size, setSize] = useState('');
   const [unit, setUnit] = useState<MatUnit>(m.unit);

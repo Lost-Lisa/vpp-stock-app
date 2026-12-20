@@ -7,7 +7,7 @@ import { newId, parseAmount } from '../../lib/format';
 import { useBi } from '../../lib/lang';
 import { useSubmit } from '../../lib/useSubmit';
 import { batchOf, batchRateOf, colourById, productsInGroup, QUALITIES } from '../../store/catalog';
-import { useMaterials } from '../../store/materials';
+import { typesOf, useMaterials } from '../../store/materials';
 import { useStore } from '../../store/store';
 import { Batch, BatchQuality, ProductGroup, ProductId } from '../../store/types';
 import { colors, radius, type } from '../../theme/tokens';
@@ -44,7 +44,7 @@ export function GroupSheet({ group, onDone }: { group: ProductGroup; onDone: () 
   const setRow = (id: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const makeStandard = (id: string) => setRows((rs) => rs.map((r) => ({ ...r, standard: r.id === id })));
   const addBatch = () =>
-    setRows((rs) => [...rs, { id: `b-${newId().slice(0, 6)}`, name: 'Premium', nameHi: 'प्रीमियम', quality: 'premium', materialId: rs[0]?.materialId, rate: '', mixed: false }]);
+    setRows((rs) => [...rs, { id: `b-${newId().slice(0, 6)}`, name: '', quality: 'standard', materialId: rs[0]?.materialId, rate: '', mixed: false }]);
   const removeBatch = (id: string) => {
     const std = rows.find((r) => r.standard) ?? rows[0];
     setRows((rs) => rs.filter((r) => r.id !== id));
@@ -63,7 +63,11 @@ export function GroupSheet({ group, onDone }: { group: ProductGroup; onDone: () 
       ...b,
       name: b.name.trim(),
       nameHi: b.nameHi?.trim() || undefined,
-      materialSize: b.materialId && materials.find((m) => m.id === b.materialId)?.sizes?.length ? b.materialSize : undefined,
+      materialSize: undefined,
+      materialType: (() => {
+        const m = materials.find((x) => x.id === b.materialId);
+        return m && b.materialType && typesOf(m).some((t) => t.name === b.materialType) ? b.materialType : undefined;
+      })(),
       standard: b.standard || undefined,
     }));
     if (!batches.some((b) => b.standard)) batches[0].standard = true;
@@ -127,10 +131,16 @@ export function GroupSheet({ group, onDone }: { group: ProductGroup; onDone: () 
               </View>
             </View>
             <ChoiceRow label="क्वालिटी · Quality" value={r.quality} options={QUALITIES.map((q) => ({ id: q.id, label: bi(q.hi, q.en) }))} onChange={(q: BatchQuality) => setRow(r.id, { quality: q })} />
-            <SelectField label="माल · Material" value={r.materialId ?? ''} options={matOptions} onChange={(v) => setRow(r.id, { materialId: v || undefined, materialSize: undefined })} />
-            {mat?.sizes?.length ? (
-              <ChoiceRow label="साइज़ / रंग · Size / colour" value={r.materialSize ?? ''} options={mat.sizes.map((s) => ({ id: s, label: s }))} onChange={(v) => setRow(r.id, { materialSize: v })} />
+            <SelectField label="माल · Material" value={r.materialId ?? ''} options={matOptions} onChange={(v) => setRow(r.id, { materialId: v || undefined, materialSize: undefined, materialType: undefined })} />
+            {mat && typesOf(mat).length ? (
+              <ChoiceRow
+                label="माल का टाइप · Material type (names the batch)"
+                value={r.materialType ?? ''}
+                options={typesOf(mat).map((t) => ({ id: t.name, label: t.name }))}
+                onChange={(v: string) => setRow(r.id, { materialType: v, name: v, nameHi: undefined })}
+              />
             ) : null}
+            <Text style={type.small}>{bi('रंग बैच में नहीं चुना जाता: हर रंग इस बैच के अंदर अलग उत्पाद है।', 'Colour is not part of the batch: each colour is its own product inside the batch.')}</Text>
           </View>
         );
       })}

@@ -41,6 +41,7 @@ export async function rebuildAll(startDay: string, backend: Backend = envBackend
     m[pid] = (m[pid] ?? 0) + qty;
   };
   for (const m of asList<Movement>(mv)) {
+    if (m.approval === 'rejected') continue; // production an approver turned down
     const out = m.type === 'sale' || m.type === 'rejection' || m.type === 'breakage';
     stock[m.productId] = (stock[m.productId] ?? 0) + (out ? -m.qty : m.qty);
     const field = m.type === 'production' ? 'produced' : m.type === 'sale' ? 'sold' : out ? 'rejected' : 'added';
@@ -73,7 +74,7 @@ export async function rebuildAll(startDay: string, backend: Backend = envBackend
   for (const e of asList<Expense>(ex)) money(e.at, 'expense', e.amount);
 
   const partners: Record<string, { spent: number; returned: number }> = {};
-  for (const e of asList<Expense>(ex)) (partners[e.paidBy] ??= { spent: 0, returned: 0 }).spent += e.amount;
+  for (const e of asList<Expense>(ex)) if (e.paidBy !== 'other') (partners[e.paidBy] ??= { spent: 0, returned: 0 }).spent += e.amount;
   for (const r of asList<Repayment>(rp)) (partners[r.partnerId] ??= { spent: 0, returned: 0 }).returned += r.amount;
 
   const ops: Op[] = [

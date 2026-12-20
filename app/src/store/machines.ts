@@ -9,6 +9,10 @@ export interface Machine {
   name: string;
   /** retired machines stay for old reports but are not offered */
   active: boolean;
+  /** clamp force, for matching moulds */
+  tonnage?: number;
+  /** ₹ per hour charged for a trial on this machine */
+  ratePerHour?: number;
 }
 
 export function useMachines() {

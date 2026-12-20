@@ -21,7 +21,7 @@ import { productById } from './catalog';
 import { bumpMaterials, useBump } from './materials';
 import { computeTotal } from './selectors';
 import { customerId, statusFor, useStore } from './store';
-import { ProductId, Vehicle } from './types';
+import { PayMode, ProductId, Vehicle } from './types';
 
 export type SaleType = 'b2b' | 'b2c';
 
@@ -246,6 +246,11 @@ export interface BillInput {
   lines: BillLineInput[];
   deliveryFee: number;
   received: number;
+  /** how the money received now came in (default cash) */
+  payMode?: PayMode;
+  payRef?: string;
+  /** screenshot of a UPI / bank payment (compressed data URL) */
+  payProof?: string;
   vehicle: Vehicle;
   trips: number;
   driverId?: string;
@@ -458,7 +463,8 @@ export function useBillActions() {
         );
         if (received > 0)
           ops.push(
-            { kind: 'set', col: 'payments', id: `${invoiceId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: 'cash', saleId: saleIds[0], invoiceId } },
+            ...(i.payProof ? [{ kind: 'set' as const, col: 'paymentProofs', id: `${invoiceId}-p`, data: { data: i.payProof, at: s.at, byUid: s.byUid } }] : []),
+            { kind: 'set', col: 'payments', id: `${invoiceId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: i.payMode ?? 'cash', ref: i.payRef || undefined, proofId: i.payProof ? `${invoiceId}-p` : undefined, receivedBy: (i.payMode ?? 'cash') === 'cash' ? s.byUid : undefined, receivedByName: (i.payMode ?? 'cash') === 'cash' ? s.byName : undefined, saleId: saleIds[0], invoiceId } },
             { kind: 'inc', col: 'customers', id: cid, path: ['paid'], by: received },
             { kind: 'inc', col: 'meta', id: 'money', path: ['paid'], by: received },
             ...moneyAgg(at, 'received', received),

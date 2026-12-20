@@ -113,7 +113,7 @@ export default function AccountsScreen() {
                         {cat.hi} · {e.note ?? cat.en}
                       </Text>
                       <Text style={type.small}>
-                        पैसे दिए: {nameOf(e.paidBy)} · {hiDateShort(new Date(e.at))}
+                        पैसे दिए: {e.paidBy === 'other' ? `${e.paidByName ?? 'अन्य'} (बाहर से)` : nameOf(e.paidBy)} · {hiDateShort(new Date(e.at))}
                       </Text>
                     </View>
                     <View style={styles.right}>

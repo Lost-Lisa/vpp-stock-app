@@ -3,6 +3,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/Text';
 import { ChoiceRow, SelectField, TextField } from '../components/Fields';
+import { ProductPicker } from '../components/ProductPicker';
+import { ProofPicker } from '../components/ProofPicker';
+import { useAreas } from '../store/storage';
 import { WaBadge } from '../components/Glyphs';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
@@ -12,12 +15,13 @@ import { groupIN, hiDateShort, parseAmount, rupee, timeLabel } from '../lib/form
 import { useSubmit } from '../lib/useSubmit';
 import { BagChoice, BagPicker } from '../components/BagPicker';
 import { backend } from '../lib/backend';
+import { openProof } from '../lib/proof';
 import { SERVER_TIME } from '../lib/backend/types';
 import { useBi } from '../lib/lang';
-import { baggedBy, useBags } from '../store/bags';
+import { baggedBy, useBags, bagTagNo } from '../store/bags';
 import { billMath, gstinValid, SaleType, STATES, stateName, stateOfGstin, useBillActions, useBilling } from '../store/billing';
 import { Order } from '../store/orders';
-import { PAY_MODES, PRODUCTS, VEHICLES, productById, vehicleLabel } from '../store/catalog';
+import { PAY_MODES, PRODUCTS, VEHICLES, productById, productTitle, vehicleLabel } from '../store/catalog';
 import {
   computeTotal,
   customers,
@@ -31,7 +35,7 @@ import {
 } from '../store/selectors';
 import { useAuth } from '../store/auth';
 import { deliveredOf, useNow, useStore } from '../store/store';
-import { Customer, ProductId, Sale, SaleStatus, Vehicle } from '../store/types';
+import { Customer, PayMode, ProductId, Sale, SaleStatus, Vehicle } from '../store/types';
 import { VIVID } from '../theme/design';
 import { colors, radius, type } from '../theme/tokens';
 
@@ -268,12 +272,7 @@ function AddSaleForm() {
           </View>
         </View>
         <TextField label="पता · Address" value={address} onChangeText={setAddress} multiline maxLength={50} hint={`${address.length}/50`} placeholder="गाँव / मोहल्ला, शहर · Village / area, town" />
-        <SelectField
-          label="उत्पाद · Product"
-          value={productId}
-          onChange={(v) => pickProduct(v as ProductId)}
-          options={PRODUCTS.map((p) => ({ value: p.id, label: `${p.nameHi} · ${p.nameEn}`, sub: `स्टॉक ${groupIN(stockOf(data, p.id))}` }))}
-        />
+        <ProductPicker value={productId} onChange={pickProduct} stock={(id) => stockOf(data, id)} />
         <View style={styles.twoCol}>
           <View style={styles.col}>
             <TextField
@@ -393,7 +392,15 @@ function BillForm() {
   const [address, setAddress] = useState('');
   const [gstin, setGstin] = useState('');
   const [stateCode, setStateCode] = useState<string | null>(null);
-  const [lines, setLines] = useState<BillLine[]>([newLine(PRODUCTS[0]?.id ?? '')]);
+  const [lines, setLines] = useState<BillLine[]>([]);
+  const [step, setStep] = useState<'cart' | 'checkout'>('cart');
+  const [draftPid, setDraftPid] = useState<ProductId>(PRODUCTS[0]?.id ?? '');
+  const [draftQty, setDraftQty] = useState('');
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const [payMode, setPayMode] = useState<PayMode>('cash');
+  const [payRef, setPayRef] = useState('');
+  const [payProof, setPayProof] = useState<string | null>(null);
+  const { nameOf } = useAreas();
   const [now, setNow] = useState(true);
   const [fee, setFee] = useState('');
   const [received, setReceived] = useState('');
@@ -456,6 +463,9 @@ function BillForm() {
           lines: lines.map((l) => ({ productId: l.productId, qty: Math.round(parseAmount(l.qty)), rate: rateOf(l), picks: now ? l.choice.picks : [], loose: now ? l.choice.loose : 0 })),
           deliveryFee: feeN,
           received: receivedN,
+          payMode,
+          payRef: payRef.trim() || undefined,
+          payProof: payMode !== 'cash' ? payProof ?? undefined : undefined,
           vehicle,
           trips: Math.max(1, Math.round(parseAmount(trips)) || 1),
           driverId: driverId || undefined,
@@ -468,181 +478,245 @@ function BillForm() {
       router.push({ pathname: '/invoice', params: { id } });
     });
 
+  const cartTotal = amounts.reduce((x, a) => x + a, 0);
+  const addToCart = () => {
+    const q = Math.round(parseAmount(draftQty));
+    if (q <= 0) return;
+    const same = lines.find((l) => l.productId === draftPid);
+    if (same) setLine(same.key, { qty: String(Math.round(parseAmount(same.qty)) + q), choice: { picks: [], loose: 0 } });
+    else setLines((ls) => [...ls, newLine(draftPid, String(q))]);
+    setDraftQty('');
+  };
+
   return (
     <Card style={styles.formCard}>
       <View style={styles.sectionRow}>
-        <Pair hi="नया बिल" en="New bill (GST)" />
+        <Pair hi={step === 'cart' ? 'कार्ट' : 'चेकआउट'} en={step === 'cart' ? 'Cart' : 'Checkout'} />
         {order ? <Chip tone="ok" label={bi(`ऑर्डर ${order.no}`, `Order ${order.no}`)} /> : null}
+        <View style={styles.vehicleChips}>
+          <Chip label={bi(`1 कार्ट (${lines.length})`, `1 Cart (${lines.length})`)} selected={step === 'cart'} tone={step === 'cart' ? 'ok' : 'neutral'} onPress={() => setStep('cart')} />
+          <Chip label={bi('2 चेकआउट', '2 Checkout')} selected={step === 'checkout'} tone={step === 'checkout' ? 'ok' : 'neutral'} onPress={() => lines.length && setStep('checkout')} />
+        </View>
       </View>
       <View style={styles.form}>
         <View style={styles.vehicleChips}>
           <Chip tone={kind === 'b2b' ? 'ok' : 'neutral'} selected={kind === 'b2b'} label={bi('B2B · दुकानदार (GST ऊपर से)', 'B2B · trader (GST extra)')} onPress={() => setKind('b2b')} />
           <Chip tone={kind === 'b2c' ? 'ok' : 'neutral'} selected={kind === 'b2c'} label={bi('B2C · ग्राहक (GST शामिल)', 'B2C · consumer (GST incl.)')} onPress={() => setKind('b2c')} />
         </View>
-        <CustomerPicker
-          value={customer}
-          onPick={(c) => {
-            setCustomer(c.name);
-            if (c.phone !== undefined) setPhone(c.phone ?? '');
-            if (c.address !== undefined) setAddress(c.address ?? '');
-            const full = c as typeof c & { gstin?: string; stateCode?: string; billAddress?: string };
-            if (full.gstin) setGstin(full.gstin);
-            if (full.billAddress) setAddress(full.billAddress);
-            if (full.stateCode) setStateCode(full.stateCode);
-          }}
-        />
-        <View style={styles.twoCol}>
-          <View style={styles.col}>
-            <TextField label="मोबाइल · Phone" value={phone} onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))} keyboardType="phone-pad" />
-          </View>
-          <View style={styles.col}>
-            <TextField
-              label={kind === 'b2b' ? 'ग्राहक GSTIN · Buyer GSTIN' : 'GSTIN (अगर हो) · if any'}
-              value={gstin}
-              onChangeText={(t) => setGstin(t.toUpperCase())}
-              maxLength={15}
-              error={gstOk ? undefined : bi('GSTIN सही नहीं', 'Not a valid GSTIN')}
-              hint={gstin && gstOk ? `✓ ${stateName(buyerState)}` : undefined}
-            />
-          </View>
-        </View>
-        <TextField label="बिल का पता · Billing address" value={address} onChangeText={setAddress} multiline maxLength={160} />
-        {!stateOfGstin(gstin.trim().toUpperCase()) ? (
-          <SelectField label="ग्राहक का राज्य · Buyer state" value={buyerState} onChange={setStateCode} options={STATES.map((s) => ({ value: s.code, label: `${s.code} · ${s.name}` }))} />
-        ) : null}
-
         <View style={styles.vehicleChips}>
-          <Chip tone={now ? 'ok' : 'neutral'} selected={now} label={bi('माल अभी जा रहा है', 'Goods leave now')} onPress={() => setNow(true)} />
+          <Chip tone={now ? 'ok' : 'neutral'} selected={now} label={bi('माल अभी जा रहा है (बैग अपने-आप)', 'Goods leave now (bags auto-picked)')} onPress={() => setNow(true)} />
           <Chip tone={!now ? 'ok' : 'neutral'} selected={!now} label={bi('माल बाद में', 'Deliver later')} onPress={() => setNow(false)} />
         </View>
 
-        {lines.map((l, n) => {
-          const p = productById(l.productId);
-          const q = Math.round(parseAmount(l.qty));
-          const earlier = lines.slice(0, n).filter((x) => x.productId === l.productId).flatMap((x) => x.choice.picks.map((pk) => pk.bag.id));
-          return (
-            <View key={l.key} style={styles.billLine}>
-              <View style={styles.sectionRow}>
-                <Text style={type.bodyBold}>{bi(`माल ${n + 1}`, `Item ${n + 1}`)}</Text>
-                {lines.length > 1 ? <Chip tone="neutral" label={bi('हटाएँ', 'Remove')} onPress={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} /> : null}
-              </View>
-              <SelectField
-                label="उत्पाद · Product"
-                value={l.productId}
-                onChange={(v) => setLine(l.key, { productId: v as ProductId, rate: null, choice: { picks: [], loose: 0 } })}
-                options={PRODUCTS.map((x) => ({ value: x.id, label: `${x.nameHi} · ${x.nameEn}`, sub: `स्टॉक ${groupIN(stockOf(data, x.id))} · बैग ${groupIN(bagged[x.id] ?? 0)}` }))}
-              />
+        {step === 'cart' ? (
+          <>
+            <View style={styles.billLine}>
+              <ProductPicker value={draftPid} onChange={setDraftPid} stock={(id) => stockOf(data, id)} extra={(id) => (bagged[id] ? `बैग ${groupIN(bagged[id])}` : '')} />
               <View style={styles.twoCol}>
                 <View style={styles.col}>
-                  <TextField label={`मात्रा · Qty (${p.unit})`} value={l.qty} onChangeText={(t) => setLine(l.key, { qty: t })} numeric />
+                  <TextField label={`मात्रा · Qty (${productById(draftPid).unit})`} value={draftQty} onChangeText={setDraftQty} numeric />
                 </View>
-                <View style={styles.col}>
-                  <TextField
-                    label={`${p.rateUnit === 'per1000' ? 'रेट /1000' : 'रेट /pc'} · ${kind === 'b2b' ? 'GST अलग' : 'GST सहित'}`}
-                    value={l.rate ?? String(rateOf(l) || '')}
-                    onChangeText={(t) => setLine(l.key, { rate: t })}
-                    numeric
-                    editable={canPrice || !!order}
-                    hint={rupee(amounts[n])}
-                  />
+                <View style={[styles.col, styles.addCol]}>
+                  <Button hi="कार्ट में डालें" en="Add to cart" onPress={addToCart} disabled={Math.round(parseAmount(draftQty)) <= 0} />
                 </View>
               </View>
-              {now && q > 0 ? (
-                <BagPicker
-                  bags={list}
-                  productId={l.productId}
-                  qty={q}
-                  owner={owner}
-                  loose={looseOf(l.productId)}
-                  allowLoose={kind === 'b2c'}
-                  exclude={earlier}
-                  value={l.choice}
-                  onChange={(c) => setLine(l.key, { choice: c })}
+            </View>
+
+            {!lines.length ? <Text style={type.small}>{bi('कार्ट ख़ाली है: माल चुनें, मात्रा लिखें, "कार्ट में डालें"', 'Cart is empty: pick a product, type the quantity, Add to cart')}</Text> : null}
+            {lines.map((l, n) => {
+              const p = productById(l.productId);
+              const q = Math.round(parseAmount(l.qty));
+              const earlier = lines.slice(0, n).filter((x) => x.productId === l.productId).flatMap((x) => x.choice.picks.map((pk) => pk.bag.id));
+              const bagsText = l.choice.picks.length ? l.choice.picks.map((pk) => `${bagTagNo(pk.bag)}${pk.bag.area ? ` 📍${nameOf(pk.bag.area)}` : ''}`).join(', ') : '';
+              const expanded = openLine === l.key;
+              return (
+                <View key={l.key} style={styles.cartLine}>
+                  <View style={styles.sectionRow}>
+                    <View style={styles.flex}>
+                      <Text style={type.bodyBold} numberOfLines={1}>{`${productTitle(p)} × ${groupIN(q)}`}</Text>
+                      <Text style={type.small} numberOfLines={2}>
+                        {[`${rupee(amounts[n])}`, now ? (bagsText ? bi(`बैग ${bagsText}`, `bags ${bagsText}`) : l.choice.loose ? bi(`${groupIN(l.choice.loose)} खुले`, `${groupIN(l.choice.loose)} loose`) : '') : bi('बाद में', 'later'), now && q > outOf(l) ? bi(`${groupIN(q - outOf(l))} बाकी`, `${groupIN(q - outOf(l))} short`) : ''].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    <Chip label={expanded ? bi('बंद', 'Close') : bi('बदलें', 'Edit')} onPress={() => setOpenLine(expanded ? null : l.key)} />
+                    <Chip tone="neutral" label="✕" onPress={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
+                  </View>
+                  {expanded ? (
+                    <View style={styles.twoCol}>
+                      <View style={styles.col}>
+                        <TextField label={`मात्रा · Qty (${p.unit})`} value={l.qty} onChangeText={(t) => setLine(l.key, { qty: t })} numeric />
+                      </View>
+                      <View style={styles.col}>
+                        <TextField
+                          label={`${p.rateUnit === 'per1000' ? 'रेट /1000' : 'रेट /pc'} · ${kind === 'b2b' ? 'GST अलग' : 'GST सहित'}`}
+                          value={l.rate ?? String(rateOf(l) || '')}
+                          onChangeText={(t) => setLine(l.key, { rate: t })}
+                          numeric
+                          editable={canPrice || !!order}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                  {now && q > 0 ? (
+                    <View style={expanded ? undefined : styles.hidden}>
+                      <BagPicker bags={list} productId={l.productId} qty={q} owner={owner} loose={looseOf(l.productId)} allowLoose={kind === 'b2c'} exclude={earlier} value={l.choice} onChange={(c) => setLine(l.key, { choice: c })} />
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+            {lines.length ? (
+              <>
+                <View style={[styles.totalRow, styles.totalLine]}>
+                  <Text style={type.bodyBold}>{bi(`कार्ट · ${lines.length} माल`, `Cart · ${lines.length} item(s)`)}</Text>
+                  <Text style={type.midNum}>{rupee(cartTotal)}</Text>
+                </View>
+                <Button hi="चेकआउट →" en="Checkout →" onPress={() => setStep('checkout')} />
+              </>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <CustomerPicker
+              value={customer}
+              onPick={(c) => {
+                setCustomer(c.name);
+                if (c.phone !== undefined) setPhone(c.phone ?? '');
+                if (c.address !== undefined) setAddress(c.address ?? '');
+                const full = c as typeof c & { gstin?: string; stateCode?: string; billAddress?: string };
+                if (full.gstin) setGstin(full.gstin);
+                if (full.billAddress) setAddress(full.billAddress);
+                if (full.stateCode) setStateCode(full.stateCode);
+              }}
+            />
+            <View style={styles.twoCol}>
+              <View style={styles.col}>
+                <TextField label="मोबाइल · Phone" value={phone} onChangeText={(t) => setPhone(t.replace(/[^\d+ ]/g, ''))} keyboardType="phone-pad" />
+              </View>
+              <View style={styles.col}>
+                <TextField
+                  label={kind === 'b2b' ? 'ग्राहक GSTIN · Buyer GSTIN' : 'GSTIN (अगर हो) · if any'}
+                  value={gstin}
+                  onChangeText={(t) => setGstin(t.toUpperCase())}
+                  maxLength={15}
+                  error={gstOk ? undefined : bi('GSTIN सही नहीं', 'Not a valid GSTIN')}
+                  hint={gstin && gstOk ? `✓ ${stateName(buyerState)}` : undefined}
                 />
-              ) : null}
-              {now && q > 0 && outOf(l) < q ? (
-                <Text style={[type.small, { color: colors.warning }]}>{bi(`${groupIN(q - outOf(l))} पीस बाद में जाएँगे (बिक्री में बाकी)`, `${groupIN(q - outOf(l))} pcs go later (stay pending on the sale)`)}</Text>
-              ) : null}
-            </View>
-          );
-        })}
-        <Button variant="secondary" hi="+ और माल" en="+ Add item" onPress={() => setLines((ls) => [...ls, newLine(PRODUCTS[0]?.id ?? '')])} />
-
-        <View style={styles.twoCol}>
-          <View style={styles.col}>
-            <TextField label="भाड़ा · Delivery fee (₹)" value={fee} onChangeText={setFee} numeric placeholder="0" />
-          </View>
-          <View style={styles.col}>
-            <TextField label="GST %" value={gstRate ?? String(settings.gstRate)} onChangeText={setGstRate} numeric />
-          </View>
-        </View>
-
-        <View style={styles.totalBox}>
-          <View style={styles.totalRow}>
-            <Text style={type.small}>{bi('कर योग्य राशि', 'Taxable value')}</Text>
-            <Text style={type.num}>{rupee(m.taxable)}</Text>
-          </View>
-          {inter ? (
-            <View style={styles.totalRow}>
-              <Text style={type.small}>{`IGST ${rateN}%`}</Text>
-              <Text style={type.num}>{rupee(m.igst)}</Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.totalRow}>
-                <Text style={type.small}>{`CGST ${rateN / 2}%`}</Text>
-                <Text style={type.num}>{rupee(m.cgst)}</Text>
               </View>
-              <View style={styles.totalRow}>
-                <Text style={type.small}>{`SGST ${rateN / 2}%`}</Text>
-                <Text style={type.num}>{rupee(m.sgst)}</Text>
-              </View>
-            </>
-          )}
-          {m.roundOff ? (
-            <View style={styles.totalRow}>
-              <Text style={type.small}>{bi('राउंड ऑफ़', 'Round off')}</Text>
-              <Text style={type.num}>{m.roundOff.toFixed(2)}</Text>
             </View>
-          ) : null}
-          <View style={[styles.totalRow, styles.totalLine]}>
-            <Text style={type.bodyBold}>{bi('कुल बिल', 'Bill total')}</Text>
-            <Text style={type.midNum}>{rupee(m.total)}</Text>
-          </View>
-        </View>
+            <TextField label="बिल का पता · Billing address" value={address} onChangeText={setAddress} multiline maxLength={160} />
+            {!stateOfGstin(gstin.trim().toUpperCase()) ? (
+              <SelectField label="ग्राहक का राज्य · Buyer state" value={buyerState} onChange={setStateCode} options={STATES.map((s) => ({ value: s.code, label: `${s.code} · ${s.name}` }))} />
+            ) : null}
 
-        <View style={styles.twoCol}>
-          <View style={styles.col}>
-            <TextField label="अभी मिला · Received now" value={received} onChangeText={setReceived} numeric />
-          </View>
-          <View style={styles.col}>
-            <TextField label="खेप · Trips" value={trips} onChangeText={setTrips} numeric />
-          </View>
-        </View>
-        {now ? (
-          <View style={styles.vehicleChips}>
-            {VEHICLES.map((v) => (
-              <Chip key={v.id} label={v.hi} tone={vehicle === v.id ? 'ok' : 'neutral'} selected={vehicle === v.id} onPress={() => setVehicle(v.id)} />
+            {lines.map((l, n) => (
+              <View key={l.key} style={styles.totalRow}>
+                <Text style={type.small} numberOfLines={1}>{`${productTitle(l.productId)} × ${groupIN(Math.round(parseAmount(l.qty)))}`}</Text>
+                <Text style={type.num}>{rupee(amounts[n])}</Text>
+              </View>
             ))}
-          </View>
-        ) : null}
-        {now && data.drivers.some((d) => d.active !== false) ? (
-          <SelectField
-            label="ड्राइवर · Driver"
-            value={driverId}
-            onChange={setDriverId}
-            options={[{ value: '', label: '— कोई नहीं · None' }, ...data.drivers.filter((d) => d.active !== false).map((d) => ({ value: d.id, label: d.name }))]}
-          />
-        ) : null}
-        <View style={styles.balanceRow}>
-          <Text style={type.small}>बाकी · Balance due</Text>
-          <Text style={[type.midNum, m.total - receivedN > 0 ? { color: colors.destructive } : null]}>{rupee(Math.max(0, m.total - receivedN))}</Text>
-        </View>
-        {!settings.gstin ? (
-          <Text style={[type.small, { color: colors.warning }]}>{bi('अपना GSTIN "बिल और GST" सेटिंग में डालें (More → Billing & GST)', 'Add your GSTIN in More → Billing & GST')}</Text>
-        ) : null}
-        <ErrorNote message={submit.error} />
-        <Button hi="बिल सेव करें और PDF देखें" en="Save bill & open PDF" onPress={save} disabled={submit.busy || !gstOk} />
+
+            <View style={styles.twoCol}>
+              <View style={styles.col}>
+                <TextField label="भाड़ा · Delivery fee (₹)" value={fee} onChangeText={setFee} numeric placeholder="0" />
+              </View>
+              <View style={styles.col}>
+                <TextField label="GST %" value={gstRate ?? String(settings.gstRate)} onChangeText={setGstRate} numeric />
+              </View>
+            </View>
+
+            <View style={styles.totalBox}>
+              <View style={styles.totalRow}>
+                <Text style={type.small}>{bi('कर योग्य राशि', 'Taxable value')}</Text>
+                <Text style={type.num}>{rupee(m.taxable)}</Text>
+              </View>
+              {inter ? (
+                <View style={styles.totalRow}>
+                  <Text style={type.small}>{`IGST ${rateN}%`}</Text>
+                  <Text style={type.num}>{rupee(m.igst)}</Text>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.totalRow}>
+                    <Text style={type.small}>{`CGST ${rateN / 2}%`}</Text>
+                    <Text style={type.num}>{rupee(m.cgst)}</Text>
+                  </View>
+                  <View style={styles.totalRow}>
+                    <Text style={type.small}>{`SGST ${rateN / 2}%`}</Text>
+                    <Text style={type.num}>{rupee(m.sgst)}</Text>
+                  </View>
+                </>
+              )}
+              {m.roundOff ? (
+                <View style={styles.totalRow}>
+                  <Text style={type.small}>{bi('राउंड ऑफ़', 'Round off')}</Text>
+                  <Text style={type.num}>{m.roundOff.toFixed(2)}</Text>
+                </View>
+              ) : null}
+              <View style={[styles.totalRow, styles.totalLine]}>
+                <Text style={type.bodyBold}>{bi('कुल बिल', 'Bill total')}</Text>
+                <Text style={type.midNum}>{rupee(m.total)}</Text>
+              </View>
+            </View>
+
+            <Pair hi="भुगतान" en="Payment" />
+            <View style={styles.vehicleChips}>
+              <Chip label={bi('पूरा मिला', 'Paid in full')} onPress={() => setReceived(String(Math.round(m.total)))} tone={receivedN >= m.total && m.total > 0 ? 'ok' : 'neutral'} selected={receivedN >= m.total && m.total > 0} />
+              <Chip label={bi('उधार', 'On credit')} onPress={() => setReceived('')} tone={receivedN === 0 ? 'ok' : 'neutral'} selected={receivedN === 0} />
+            </View>
+            <TextField label="अभी मिला · Received now (₹)" value={received} onChangeText={setReceived} numeric />
+            {receivedN > 0 ? (
+              <>
+                <View style={styles.vehicleChips}>
+                  {PAY_MODES.map((pm) => (
+                    <Chip key={pm.id} label={`${pm.hi} · ${pm.en}`} tone={payMode === pm.id ? 'ok' : 'neutral'} selected={payMode === pm.id} onPress={() => setPayMode(pm.id)} />
+                  ))}
+                </View>
+                {payMode !== 'cash' ? (
+                  <>
+                    <ProofPicker value={payProof} onChange={setPayProof} required onRead={(f) => { if (f.ref) setPayRef(f.ref); if (f.amount && !receivedN) setReceived(String(f.amount)); }} />
+                    <TextField label="UTR / रेफ़रेंस · UTR / ref" value={payRef} onChangeText={setPayRef} maxLength={40} />
+                  </>
+                ) : (
+                  <Text style={type.small}>{bi('नकद आपके नाम पर दर्ज होगा (More → Cash in hand)', 'Cash is recorded as held by you (More → Cash in hand)')}</Text>
+                )}
+              </>
+            ) : null}
+
+            <TextField label="खेप · Trips" value={trips} onChangeText={setTrips} numeric />
+            {now ? (
+              <View style={styles.vehicleChips}>
+                {VEHICLES.map((v) => (
+                  <Chip key={v.id} label={v.hi} tone={vehicle === v.id ? 'ok' : 'neutral'} selected={vehicle === v.id} onPress={() => setVehicle(v.id)} />
+                ))}
+              </View>
+            ) : null}
+            {now && data.drivers.some((d) => d.active !== false) ? (
+              <SelectField
+                label="ड्राइवर · Driver"
+                value={driverId}
+                onChange={setDriverId}
+                options={[{ value: '', label: '— कोई नहीं · None' }, ...data.drivers.filter((d) => d.active !== false).map((d) => ({ value: d.id, label: d.name }))]}
+              />
+            ) : null}
+            <View style={styles.balanceRow}>
+              <Text style={type.small}>बाकी · Balance due</Text>
+              <Text style={[type.midNum, m.total - receivedN > 0 ? { color: colors.destructive } : null]}>{rupee(Math.max(0, m.total - receivedN))}</Text>
+            </View>
+            {!settings.gstin ? (
+              <Text style={[type.small, { color: colors.warning }]}>{bi('अपना GSTIN "बिल और GST" सेटिंग में डालें (More → Billing & GST)', 'Add your GSTIN in More → Billing & GST')}</Text>
+            ) : null}
+            <ErrorNote message={submit.error} />
+            <View style={styles.twoCol}>
+              <View style={styles.col}>
+                <Button variant="secondary" hi="← कार्ट" en="← Cart" onPress={() => setStep('cart')} />
+              </View>
+              <View style={styles.col}>
+                <Button hi="बिल सेव करें" en="Place order & bill" onPress={save} disabled={submit.busy || !gstOk || !customer.trim() || !lines.length || (receivedN > 0 && payMode !== 'cash' && !payProof)} />
+              </View>
+            </View>
+          </>
+        )}
       </View>
     </Card>
   );
@@ -736,8 +810,9 @@ function Ledger() {
                   <Text style={type.small}>
                     {e.kind === 'sale'
                       ? `${date} · ${vehicleLabel(e.sale.vehicle)} ${e.sale.trips}`
-                      : `${date} · ${PAY_MODES.find((m) => m.id === e.payment.mode)?.hi ?? ''}`}
+                      : [`${date} · ${PAY_MODES.find((m) => m.id === e.payment.mode)?.hi ?? ''}`, e.payment.paidOn && `मिला ${e.payment.paidOn}`, e.payment.bank, e.payment.ref && `UTR ${e.payment.ref}`, e.payment.note].filter(Boolean).join(' · ')}
                   </Text>
+                  {e.kind === 'payment' && e.payment.proofId ? <View style={styles.proofChip}><Chip label="रसीद देखें · Proof" onPress={() => void openProof(e.payment.proofId!)} /></View> : null}
                 </View>
                 <Text style={type.num}>
                   {e.kind === 'sale' ? '+' : '−'}
@@ -771,6 +846,9 @@ export default function SalesScreen() {
   const canWrite = can('sales');
   const now = useNow();
   const today = salesToday(data, now);
+  const router = useRouter();
+  const showForm = canWrite && (VIVID || can('billing'));
+  const [view, setView] = useState<'new' | 'open'>(showForm ? 'new' : 'open');
 
   return (
     <Screen
@@ -791,30 +869,45 @@ export default function SalesScreen() {
         </ScreenHeader>
       }
     >
-      <SectionHeader hi="आज के ऑर्डर" en={`Orders · ${today.orders.length}`} />
-      {today.orders.length === 0 ? (
-        <Card style={styles.cardGap}>
-          <EmptyNote hi="आज कोई ऑर्डर नहीं" en="No orders today" />
-        </Card>
-      ) : (
-        clubbed(today.orders).map((g) => <CustomerCard key={g[0].customerId + g[0].id} sales={g} />)
-      )}
+      {!VIVID ? (
+        <View style={[styles.viewRow, styles.cardGap]}>
+          {showForm ? <Chip label="नई बिक्री · New sale" selected={view === 'new'} tone={view === 'new' ? 'ok' : 'neutral'} onPress={() => setView('new')} /> : null}
+          <Chip label={`खुले ऑर्डर · Open orders · ${today.orders.length}`} selected={view === 'open'} tone={view === 'open' ? 'ok' : 'neutral'} onPress={() => setView('open')} />
+          {can('orders') ? <Chip label="ऑर्डर बुक · Order book" onPress={() => router.push('/orders')} /> : null}
+          <Chip label="ग्राहक खाता · Customer ledger" onPress={() => router.push('/ledger')} />
+        </View>
+      ) : null}
+      {VIVID || view === 'open' ? (
+        <>
+          <SectionHeader hi="आज के ऑर्डर" en={`Orders · ${today.orders.length}`} />
+          {today.orders.length === 0 ? (
+            <Card style={styles.cardGap}>
+              <EmptyNote hi="आज कोई ऑर्डर नहीं" en="No orders today" />
+            </Card>
+          ) : (
+            clubbed(today.orders).map((g) => <CustomerCard key={g[0].customerId + g[0].id} sales={g} />)
+          )}
+        </>
+      ) : null}
 
-      {canWrite && (VIVID || can('billing')) ? (
-        <View style={styles.section}>
+      {showForm && (VIVID || view === 'new') ? (
+        <View style={VIVID ? styles.section : styles.cardGap}>
           {VIVID ? <AddSaleForm /> : <BillForm />}
         </View>
       ) : null}
 
-      <View style={styles.section}>
-        <SectionHeader hi="ग्राहक खाता" en="Customer ledger" />
-        <Ledger />
-      </View>
+      {VIVID ? (
+        <View style={styles.section}>
+          <SectionHeader hi="ग्राहक खाता" en="Customer ledger" />
+          <Ledger />
+        </View>
+      ) : null}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  proofChip: { alignSelf: 'flex-start', marginTop: 4 },
   progressWrap: { paddingHorizontal: 16, paddingTop: 12, gap: 6 },
   track: { height: 6, borderRadius: 4, backgroundColor: colors.muted, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 4, backgroundColor: colors.success },
@@ -827,6 +920,10 @@ const styles = StyleSheet.create({
   totalLine: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8, marginTop: 4 },
   flex: { flex: 1, minWidth: 0 },
   section: { marginTop: 24 },
+  cartLine: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 10, gap: 6 },
+  addCol: { justifyContent: 'flex-end' },
+  hidden: { display: 'none' },
+  viewRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cardGap: { marginTop: 12 },
   sectionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'baseline', justifyContent: 'space-between' },
   heroLbl: { color: colors.lime },

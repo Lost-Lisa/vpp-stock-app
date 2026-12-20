@@ -19,9 +19,10 @@ export default function MachinesScreen() {
   const { machines, save } = useMachines();
   const submit = useSubmit();
   const [name, setName] = useState('');
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [edits, setEdits] = useState<Record<string, { name?: string; tonnage?: string; rate?: string }>>({});
+  const setE = (id: string, k: 'name' | 'tonnage' | 'rate', v: string) => setEdits((x) => ({ ...x, [id]: { ...x[id], [k]: v } }));
   return (
-    <Screen header={<ScreenHeader back eyebrow="मशीन · Machines" title={bi('मशीनें', 'Machines')} subtitle={bi('उत्पादन जोड़ते समय मशीन चुनें; रिपोर्ट में हर मशीन का काम', 'Pick the machine when adding production; reports show output per machine')} />}>
+    <Screen header={<ScreenHeader back eyebrow="मशीन · Machines" title={bi('मशीनें', 'Machines')} subtitle={bi('उत्पादन और ट्रायल के लिए मशीनें; टन और ट्रायल रेट', 'Machines for production and trials; tonnage and trial rate')} />}>
       {!machines ? (
         <SkeletonCard lines={3} style={styles.gap} />
       ) : (
@@ -31,9 +32,19 @@ export default function MachinesScreen() {
             <View key={m.id} style={styles.row}>
               <View style={styles.flex}>
                 {isAdmin ? (
-                  <TextField label={m.active ? bi('चालू', 'In use') : bi('बंद', 'Retired')} value={names[m.id] ?? m.name} onChangeText={(v) => setNames((x) => ({ ...x, [m.id]: v }))} maxLength={40} />
+                  <>
+                    <TextField label={m.active ? bi('चालू', 'In use') : bi('बंद', 'Retired')} value={edits[m.id]?.name ?? m.name} onChangeText={(v) => setE(m.id, 'name', v)} maxLength={40} />
+                    <View style={styles.row2}>
+                      <View style={styles.flex}>
+                        <TextField label="टन · Tonnage" value={edits[m.id]?.tonnage ?? (m.tonnage ? String(m.tonnage) : '')} onChangeText={(v) => setE(m.id, 'tonnage', v.replace(/\D/g, ''))} numeric />
+                      </View>
+                      <View style={styles.flex}>
+                        <TextField label="ट्रायल ₹/घंटा · Trial ₹/hour" value={edits[m.id]?.rate ?? (m.ratePerHour ? String(m.ratePerHour) : '')} onChangeText={(v) => setE(m.id, 'rate', v.replace(/[^\d.]/g, ''))} numeric />
+                      </View>
+                    </View>
+                  </>
                 ) : (
-                  <Text style={type.bodySemi}>{m.name}</Text>
+                  <Text style={type.bodySemi}>{`${m.name}${m.tonnage ? ` · ${m.tonnage} T` : ''}${m.ratePerHour ? ` · ₹${m.ratePerHour}/h` : ''}`}</Text>
                 )}
               </View>
               {isAdmin ? (
@@ -45,12 +56,20 @@ export default function MachinesScreen() {
               ) : null}
             </View>
           ))}
-          {isAdmin && Object.keys(names).length ? (
+          {isAdmin && Object.keys(edits).length ? (
             <Button
-              hi="नाम सेव करें"
-              en="Save names"
+              hi="बदलाव सेव करें"
+              en="Save changes"
               disabled={submit.busy}
-              onPress={() => submit.run(async () => { await save(machines.map((x) => ({ ...x, name: (names[x.id] ?? x.name).trim() || x.name }))); setNames({}); })}
+              onPress={() => submit.run(async () => { await save(machines.map((x) => {
+                const e = edits[x.id];
+                if (!e) return x;
+                const n = (v: string | undefined, old?: number) => (v === undefined ? old : Number(v) > 0 ? Number(v) : undefined);
+                const next = { ...x, name: (e.name ?? x.name).trim() || x.name, tonnage: n(e.tonnage, x.tonnage), ratePerHour: n(e.rate, x.ratePerHour) };
+                if (next.tonnage === undefined) delete next.tonnage;
+                if (next.ratePerHour === undefined) delete next.ratePerHour;
+                return next;
+              })); setEdits({}); })}
             />
           ) : null}
           {isAdmin ? (
@@ -77,4 +96,5 @@ const styles = StyleSheet.create({
   gap: { marginTop: 12 },
   flex: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 8 },
+  row2: { flexDirection: 'row', gap: 10 },
 });

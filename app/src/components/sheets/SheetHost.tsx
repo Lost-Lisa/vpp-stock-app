@@ -47,7 +47,7 @@ export type SheetRequest =
   | { kind: 'driver'; driver?: Driver }
   | { kind: 'customer'; customer: Customer }
   | { kind: 'startDate' }
-  | { kind: 'product'; product?: Product; copyOf?: Product }
+  | { kind: 'product'; product?: Product; copyOf?: Product; batchId?: string }
   | { kind: 'group'; group: ProductGroup }
   | { kind: 'reset' }
   | { kind: 'weather' }
@@ -168,7 +168,7 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           {req.kind === 'driver' ? <DriverSheet driver={req.driver} onDone={onClose} /> : null}
           {req.kind === 'customer' ? <CustomerSheet customer={req.customer} onDone={onClose} /> : null}
           {req.kind === 'startDate' ? <StartDateSheet onDone={onClose} /> : null}
-          {req.kind === 'product' ? <ProductSheet product={req.product} copyOf={req.copyOf} onDone={onClose} /> : null}
+          {req.kind === 'product' ? <ProductSheet product={req.product} copyOf={req.copyOf} batchId={req.batchId} onDone={onClose} /> : null}
           {req.kind === 'group' ? <GroupSheet group={req.group} onDone={onClose} /> : null}
           {req.kind === 'reset' ? <ResetSheet onDone={onClose} /> : null}
           {req.kind === 'weather' ? <WeatherSheet onDone={onClose} /> : null}

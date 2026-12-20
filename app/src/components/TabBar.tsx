@@ -1,4 +1,7 @@
 import { useMood } from '../store/mood';
+import { useBrand } from '../store/brand';
+import { useModules } from '../store/trials';
+import { useApprovals } from '../store/approvals';
 import { BrandLogo } from './BrandLogo';
 import { FestiveHat } from './FestiveLayer';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
@@ -17,10 +20,10 @@ import { dataAttr } from './WebPolish';
 
 const TABS: Record<string, { label: string; icon: PhIconName }> = {
   index: { label: 'होम', icon: 'house' },
+  trials: { label: 'ट्रायल', icon: 'factory' },
   stock: { label: 'स्टॉक', icon: 'stack' },
   sales: { label: 'बिक्री', icon: 'shopping-cart' },
-  accounts: { label: 'हिसाब', icon: 'wallet' },
-  reports: { label: 'रिपोर्ट', icon: 'chart-bar' },
+  approvals: { label: 'मंज़ूरी', icon: 'seal-check' },
   more: { label: 'और', icon: 'dots-three' },
 };
 
@@ -36,14 +39,22 @@ const VIVID_TABS: Record<string, { label: string; icon: PhIconName }> = {
 
 /** Bottom navigation on phones, left sidebar on wide screens. Hidden while the keyboard is open. */
 export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
+  const brand = useBrand();
   const { skin } = useMood();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const { can, member, meta } = useAuth();
+  const { can, member, meta, isAdmin } = useAuth();
+  const trialsOn = !!useModules().modules?.trials;
+  const approver = !VIVID && (isAdmin || can('approve'));
+  const waiting = useApprovals(approver).count;
   const hidden: Record<string, boolean> = {
     sales: !(can('seeMoney') || can('sales') || can('payments')),
     accounts: !(can('seeMoney') || can('expenses')),
+    // Trials sits next to Home only when the firm has it turned on (Company page)
+    trials: !(trialsOn && can('trials')),
+    // Approvals: only for users who can approve
+    approvals: !approver,
   };
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -82,7 +93,14 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           pressed && styles.pressed,
         ]}
       >
-        <Icon name={tab.icon} size={wide ? 20 : 22} color={color} />
+        <View>
+          <Icon name={tab.icon} size={wide ? 20 : 22} color={color} />
+          {route.name === 'approvals' && waiting > 0 ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>{waiting > 99 ? '99+' : String(waiting)}</Text>
+            </View>
+          ) : null}
+        </View>
         <Text style={[type.tab, wide && styles.sideLabel, { color }]}>{tab.label}</Text>
       </Pressable>
     );
@@ -101,7 +119,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
           )}
           <View style={styles.flex}>
             <Text style={styles.brandName} numberOfLines={1}>{meta?.firmName || BRAND.name}</Text>
-            <Text style={styles.brandSub}>{BRAND.short}</Text>
+            <Text style={styles.brandSub}>{brand.short}</Text>
           </View>
         </View>
         <View style={styles.sideList}>{items}</View>
@@ -123,6 +141,8 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
 }
 
 const styles = StyleSheet.create({
+  badge: { position: 'absolute', top: -6, right: -10, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   flex: { flex: 1, minWidth: 0 },
   bar: {
     flexDirection: 'row',

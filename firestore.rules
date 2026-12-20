@@ -16,7 +16,7 @@ service cloud.firestore {
     function can(p) { return active() && (me().role == 'admin' || me().perms.get(p, false) == true); }
     function seeSales() { return can('seeMoney') || can('sales') || can('payments'); }
     function seeExpenses() { return can('seeMoney') || can('expenses') || can('settle'); }
-    function stockWriter() { return can('production') || can('stockAdd') || can('sales'); }
+    function stockWriter() { return can('production') || can('stockAdd') || can('sales') || can('approve'); }
     function moneyWriter() { return can('sales') || can('payments') || can('expenses'); }
     function d() { return request.resource.data; }
     function changed() { return d().diff(resource.data).affectedKeys(); }
@@ -41,7 +41,7 @@ service cloud.firestore {
       allow read: if active();
       allow create: if setupRunning() || admin();
       allow update: if admin()
-        || ((can('production') || can('stockAdd') || can('sales')) && changed().hasOnly(['stock']));
+        || ((can('production') || can('stockAdd') || can('sales') || can('approve')) && changed().hasOnly(['stock']));
     }
     match /meta/partnerTotals {
       allow read: if seeExpenses();
@@ -63,7 +63,7 @@ service cloud.firestore {
     match /meta/catalog {
       allow read: if active();
       allow create: if setupRunning() || admin();
-      allow update: if admin() && d().products is list && d().products.size() <= 80;
+      allow update: if admin() && d().products is list && d().products.size() <= 300;
     }
     match /productPhotos/{id} {
       allow read: if active();
@@ -115,6 +115,12 @@ service cloud.firestore {
       allow delete: if false;
     }
     // machines production is made on (picked on each production entry)
+    // bag storage places (rooms, racks); the dustbin / recycle area is built in
+    match /settings/storage {
+      allow read: if active();
+      allow create, update: if stockWriter() && d().keys().hasOnly(['areas', 'updatedAt']) && d().areas is list && d().areas.size() <= 60;
+      allow delete: if false;
+    }
     match /settings/machines {
       allow read: if active();
       allow create, update: if admin() && d().keys().hasOnly(['list', 'updatedAt']) && d().list is list && d().list.size() <= 40;
@@ -268,13 +274,16 @@ service cloud.firestore {
 
     match /movements/{id} {
       allow read: if active();
-      allow create: if stamped() && posInt(d().qty) && (
+      allow create: if stamped() && posInt(d().qty)
+        && (d().get('approval', 'pending') == 'pending' || (d().approval == 'approved' && can('approve'))) && (
           (d().type == 'production' && can('production')
             && (d().forUid == uid() || can('enterForOthers')))
           || (d().type == 'stock-add' && can('stockAdd'))
           || (d().type == 'rejection' && (can('stockAdd') || can('production')))
           || (d().type == 'sale' && can('sales') && existsAfter(/databases/$(database)/documents/sales/$(d().refId))));
-      allow update: if false;
+      // an approver approves or turns down a production entry once
+      allow update: if can('approve') && resource.data.type == 'production' && resource.data.get('approval', '') == 'pending'
+        && d().approval in ['approved', 'rejected'] && changed().hasOnly(['approval', 'approvedBy', 'approvedAt']);
       allow delete: if admin();
     }
 
@@ -309,9 +318,12 @@ service cloud.firestore {
         && d().customer is string && d().customer.size() >= 1 && d().customer.size() <= 80
         && amount(d().deliveryFee) && d().no is string && d().no.size() <= 20;
       // only an open order changes; once confirmed or cancelled it is history
-      allow update: if can('sales') && resource.data.status == 'open'
-        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'updatedAt'])
-        && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee);
+      // cancelling needs an approver; others can only ask (cancelRequest)
+      allow update: if (can('sales') || can('approve')) && resource.data.status == 'open'
+        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'updatedAt'])
+        && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee)
+        && (d().status != 'cancelled' || can('approve'))
+        && (can('sales') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'updatedAt']));
       allow delete: if admin();
     }
     // bags (containers with a printed number): a layer over product stock; the doc id is the number,
@@ -328,6 +340,7 @@ service cloud.firestore {
         && (d().get('lockedFor', null) == null
             || (d().lockedFor.kind in ['order', 'sale'] && d().lockedFor.id is string && d().lockedFor.customer is string && d().lockedFor.customer.size() <= 80))
         && (d().get('inside', null) == null || (d().inside is int && d().inside > 0))
+        && (d().get('area', null) == null || (d().area is string && d().area.size() <= 24))
         && d().born is string && d().get('log', []) is list && d().get('log', []).size() <= 40;
     }
     // permanent tag history: one entry per bag movement, never changed
@@ -365,6 +378,75 @@ service cloud.firestore {
       allow read: if seeSales();
       allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0;
       allow update: if false;
+      allow delete: if admin();
+    }
+    // photo / screenshot of a payment's bank or UPI slip (compressed JPEG data URL), write-once
+    match /paymentProofs/{id} {
+      allow read: if seeSales();
+      allow create: if (can('payments') || can('sales') || can('materials')) && d().keys().hasOnly(['data', 'at', 'byUid']) && d().data is string && d().data.size() <= 400000 && d().byUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    // money paid to raw-material suppliers; the proof can be added later (only that may change)
+    match /supplierPayments/{id} {
+      allow read: if can('materials') || can('seeMoney');
+      allow create: if (can('materials') || can('payments')) && stamped() && amount(d().amount) && d().amount > 0
+        && short(d().supplier, 80) && d().supplier.size() > 0 && d().proofStatus in ['attached', 'pending'];
+      allow update: if (can('materials') || can('payments')) && resource.data.proofStatus == 'pending'
+        && d().diff(resource.data).affectedKeys().hasOnly(['proofId', 'proofStatus', 'updatedAt']) && d().proofStatus == 'attached';
+      allow delete: if admin();
+    }
+    // party (customer / vendor) material kept with us for job work and trials: a write-once register
+    match /partyMaterial/{id} {
+      allow read: if can('materials') || can('trials');
+      allow create: if (can('materials') || can('trials')) && stamped() && posNum(d().qty)
+        && short(d().party, 60) && d().party.size() > 0 && short(d().material, 80) && d().material.size() > 0
+        && d().kind in ['in', 'used', 'return', 'scrap'] && short(d().unit, 8);
+      allow update: if false;
+      allow delete: if admin();
+    }
+    // cash a person held, paid into the firm's bank account
+    // cash spent for another purpose: asked by whoever records money, approved or rejected once by a manager
+    match /cashUses/{id} {
+      allow read: if seeSales();
+      allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0
+        && d().status == 'pending' && d().holderUid is string && short(d().purpose, 20);
+      allow update: if can('approve') && resource.data.status == 'pending' && d().status in ['approved', 'rejected']
+        && d().diff(resource.data).affectedKeys().hasOnly(['status', 'decidedByName', 'decidedAt']);
+      allow delete: if admin();
+    }
+    match /cashDeposits/{id} {
+      allow read: if seeSales();
+      allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0;
+      allow update: if false;
+      allow delete: if admin();
+    }
+    // company short name + logo: public, so the sign-in page can show it
+    match /settings/brand {
+      allow read: if true;
+      allow create, update: if admin() && d().keys().hasOnly(['short', 'logo', 'updatedAt']) && d().short is string && d().short.size() <= 8 && d().logo is string && d().logo.size() <= 400000;
+      allow delete: if false;
+    }
+    // mould trials (job work), turned on in settings/modules
+    match /settings/modules {
+      allow read: if active();
+      allow create, update: if admin() && d().keys().hasOnly(['trials', 'updatedAt']) && d().trials is bool;
+      allow delete: if false;
+    }
+    match /moulds/{id} {
+      allow read: if can('trials');
+      allow create, update: if can('trials') && d().name is string && d().name.size() <= 80 && d().no is int;
+      allow delete: if admin();
+    }
+    match /trials/{id} {
+      allow read: if can('trials');
+      allow create, update: if can('trials') && d().ratePerHour is number && d().ratePerHour >= 0 && d().plannedHours is number;
+      allow delete: if admin();
+    }
+    match /trialInvoices/{id} {
+      allow read: if can('trials');
+      allow create: if can('trials') && d().total is number && d().total >= 0 && d().paid == 0;
+      allow update: if can('trials') && d().total == resource.data.total && d().paid is number && d().paid >= resource.data.paid;
       allow delete: if admin();
     }
     match /expenses/{id} {

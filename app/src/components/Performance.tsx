@@ -90,7 +90,7 @@ function ProductionPerf({ since, days }: { since: string; days: number }) {
   const bi = useBi();
   const moves = useRange<Movement & { machineName?: string; forName?: string }>('movements', since);
   if (!moves) return <SkeletonCard lines={5} style={styles.gapLg} />;
-  const made = moves.filter((m) => m.type === 'production');
+  const made = moves.filter((m) => m.type === 'production' && m.approval !== 'rejected');
   const rejected = moves.filter((m) => m.type === 'rejection');
   if (!made.length) return <Card style={styles.gapLg}><EmptyNote hi="इस समय में कोई उत्पादन नहीं" en="No production in this period" /></Card>;
   const total = made.reduce((s, m) => s + m.qty, 0);

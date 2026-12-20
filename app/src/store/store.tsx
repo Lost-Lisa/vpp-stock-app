@@ -29,6 +29,7 @@ import {
   Partner,
   Payment,
   PayMode,
+  PaymentDetails,
   Perms,
   PriceList,
   Product,
@@ -119,8 +120,9 @@ export interface StoreApi {
   addStock: (i: { productId: ProductId; qty: number; kind: StockKind; reason?: RejectReason; forUid?: string; note?: string; machine?: { id: string; name: string }; extra?: (movementId: string, stamp: Record<string, unknown>) => Op[] }) => Promise<void>;
   addSale: (i: SaleInput) => Promise<void>;
   addDelivery: (i: DeliveryInput) => Promise<void>;
-  addPayment: (i: { customer: string; amount: number; mode: PayMode }) => Promise<void>;
-  addExpense: (i: { category: ExpenseCategory; amount: number; paidBy: string; note?: string }) => Promise<void>;
+  addPayment: (i: { customer: string; amount: number; mode: PayMode; details?: PaymentDetails }) => Promise<void>;
+  addCashDeposit: (i: { amount: number; fromUid?: string; fromName: string } & Omit<PaymentDetails, 'receivedBy' | 'receivedByName'>) => Promise<void>;
+  addExpense: (i: { category: ExpenseCategory; amount: number; paidBy: string; paidByName?: string; note?: string }) => Promise<void>;
   settlePartner: (partnerId: string, amount: number) => Promise<void>;
   renamePartner: (partnerId: string, nameHi: string) => Promise<void>;
   setPrices: (p: PriceList) => Promise<void>;
@@ -529,6 +531,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             note: i.note?.trim() || undefined,
             machineId: i.kind === 'production' ? i.machine?.id : undefined,
             machineName: i.kind === 'production' ? i.machine?.name : undefined,
+            // an approver's own entry needs no second look
+            approval: i.kind === 'production' ? (can('approve') ? 'approved' : 'pending') : undefined,
           },
         },
         { kind: 'inc', col: 'meta', id: 'stock', path: ['stock', i.productId], by: out ? -i.qty : i.qty },
@@ -582,7 +586,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ];
       if (received > 0) {
         ops.push(
-          { kind: 'set', col: 'payments', id: `${saleId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: 'cash', saleId } },
+          { kind: 'set', col: 'payments', id: `${saleId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: 'cash', saleId, receivedBy: s.byUid, receivedByName: s.byName } },
           { kind: 'inc', col: 'customers', id: cid, path: ['paid'], by: received },
           { kind: 'inc', col: 'meta', id: 'money', path: ['paid'], by: received },
           ...moneyAgg(s.at, 'received', received),
@@ -621,8 +625,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const s = stamp();
       const name = i.customer.trim();
       const cid = customerId(name);
+      const pid = newId();
+      const d = i.details ?? {};
+      const clean = (t?: string, n = 80) => t?.trim().slice(0, n) || undefined;
       await commit([
-        { kind: 'set', col: 'payments', id: newId(), data: { ...s, customerId: cid, customer: name, amount: i.amount, mode: i.mode } },
+        ...(d.proof ? [{ kind: 'set' as const, col: 'paymentProofs', id: pid, data: { data: d.proof, at: s.at, byUid: s.byUid } }] : []),
+        {
+          kind: 'set',
+          col: 'payments',
+          id: pid,
+          data: { ...s, customerId: cid, customer: name, amount: i.amount, mode: i.mode, paidOn: clean(d.paidOn, 20), ref: clean(d.ref, 40), bank: clean(d.bank, 40), note: clean(d.note, 200), proofId: d.proof ? pid : undefined, receivedBy: i.mode === 'cash' ? d.receivedBy || s.byUid : undefined, receivedByName: i.mode === 'cash' ? clean(d.receivedByName, 60) || s.byName : undefined },
+        },
         { kind: 'set', col: 'customers', id: cid, data: { name, nameLower: name.toLowerCase(), lastAt: s.at }, merge: true },
         { kind: 'inc', col: 'customers', id: cid, path: ['paid'], by: i.amount },
         { kind: 'inc', col: 'customers', id: cid, path: ['due'], by: -i.amount },
@@ -637,9 +650,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (i) => {
       const s = stamp();
       await commit([
-        { kind: 'set', col: 'expenses', id: newId(), data: { ...s, category: i.category, amount: i.amount, paidBy: i.paidBy, note: i.note?.trim() || undefined } },
-        { kind: 'inc', col: 'meta', id: 'partnerTotals', path: ['partners', i.paidBy, 'spent'], by: i.amount },
+        { kind: 'set', col: 'expenses', id: newId(), data: { ...s, category: i.category, amount: i.amount, paidBy: i.paidBy, paidByName: i.paidBy === 'other' ? i.paidByName?.trim().slice(0, 60) || undefined : undefined, note: i.note?.trim() || undefined } },
+        // only partners' spending is owed back to them; someone else's is just recorded
+        ...(i.paidBy !== 'other' ? [{ kind: 'inc' as const, col: 'meta', id: 'partnerTotals', path: ['partners', i.paidBy, 'spent'], by: i.amount }] : []),
         ...moneyAgg(s.at, 'expense', i.amount),
+      ]);
+    },
+    [stamp, commit],
+  );
+
+  const addCashDeposit = useCallback<StoreApi['addCashDeposit']>(
+    async (i) => {
+      const s = stamp();
+      const id = newId();
+      const clean = (t?: string, n = 80) => t?.trim().slice(0, n) || undefined;
+      await commit([
+        ...(i.proof ? [{ kind: 'set' as const, col: 'paymentProofs', id, data: { data: i.proof, at: s.at, byUid: s.byUid } }] : []),
+        { kind: 'set', col: 'cashDeposits', id, data: { ...s, amount: i.amount, fromUid: i.fromUid || undefined, fromName: clean(i.fromName, 60) ?? s.byName, bank: clean(i.bank, 40), ref: clean(i.ref, 40), paidOn: clean(i.paidOn, 20), note: clean(i.note, 200), proofId: i.proof ? id : undefined } },
       ]);
     },
     [stamp, commit],
@@ -892,6 +919,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addSale,
       addDelivery,
       addPayment,
+      addCashDeposit,
       addExpense,
       settlePartner,
       renamePartner,
@@ -913,7 +941,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       saveGroup,
       resetData,
     }),
-    [env, saveProduct, resetData, data, ready, windowStart, startISO, pending, syncError, live, setLive, lastSync, busy, sync, addStock, addSale, addDelivery, addPayment, addExpense, settlePartner, renamePartner, setPrices, saveDriver, saveCustomer, findCustomers, ledger, range, series, saveMember, createPinMember, saveMyProfile, loadProfile, isAdmin, setDataStart, rebuildTotals, saveGroup],
+    [env, saveProduct, resetData, data, ready, windowStart, startISO, pending, syncError, live, setLive, lastSync, busy, sync, addStock, addSale, addDelivery, addPayment, addCashDeposit, addExpense, settlePartner, renamePartner, setPrices, saveDriver, saveCustomer, findCustomers, ledger, range, series, saveMember, createPinMember, saveMyProfile, loadProfile, isAdmin, setDataStart, rebuildTotals, saveGroup],
   );
 
   return <StoreContext.Provider value={api}>{children}</StoreContext.Provider>;

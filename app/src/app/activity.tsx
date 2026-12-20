@@ -91,7 +91,7 @@ export default function ActivityScreen() {
         for (const p of r.payments)
           out.push({ id: p.id, at: p.at, title: `भुगतान · ${p.customer}`, sub: `${p.mode.toUpperCase()} · ${p.byName}`, amount: rupee(p.amount), tone: colors.tileBlue, icon: 'currency-inr' });
         for (const e of r.expenses)
-          out.push({ id: e.id, at: e.at, title: `खर्च · ${categoryLabel(e.category).hi}`, sub: `${partner[e.paidBy] ?? ''}${e.note ? ` · ${e.note}` : ''}`, amount: rupee(e.amount), tone: colors.tileViolet, icon: 'receipt' });
+          out.push({ id: e.id, at: e.at, title: `खर्च · ${categoryLabel(e.category).hi}`, sub: `${e.paidBy === 'other' ? `${e.paidByName ?? 'अन्य'} (बाहर से)` : partner[e.paidBy] ?? ''}${e.note ? ` · ${e.note}` : ''}`, amount: rupee(e.amount), tone: colors.tileViolet, icon: 'receipt' });
         out.sort((a, b) => b.at.localeCompare(a.at));
         setMore([r.movements, r.sales, r.payments, r.expenses].some((l) => l.length >= limit));
         setRows(out);

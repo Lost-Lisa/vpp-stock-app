@@ -1,5 +1,6 @@
 // A4 colour document for printing / "Save as PDF": a tax invoice (?id=inv-…) or an order
 // confirmation / quotation (?order=…). Only the page itself goes on paper (see WebPolish print CSS).
+import { useBrand } from '../store/brand';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -203,6 +204,7 @@ function fromOrder(o: Order, s: BillingSettings, type: SaleType, c: { gstin?: st
 }
 
 function Sheet({ doc }: { doc: Doc }) {
+  const brand = useBrand();
   const { width } = useWindowDimensions();
   const f = doc.firm;
   const half = doc.gstRate / 2;
@@ -210,7 +212,7 @@ function Sheet({ doc }: { doc: Doc }) {
     <View style={styles.page} {...dataAttr({ print: '' })}>
       {/* header */}
       <View style={styles.head}>
-        <Image source={LOGO} style={styles.logo} resizeMode="contain" />
+        <Image source={brand.logo ? { uri: brand.logo } : LOGO} style={styles.logo} resizeMode="contain" />
         <View style={styles.flex}>
           <Text style={styles.firm}>{f.firmName || BRAND.name}</Text>
           <Text style={styles.tag}>{BRAND.tagline.en}</Text>

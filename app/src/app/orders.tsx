@@ -1,9 +1,10 @@
 // Orders: check an order before accepting it (stock, ETD, raw material, cost and profit), keep the
 // order book, and turn open orders into daily production targets.
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
-import { ChoiceRow, FieldLabel, TextField } from '../components/Fields';
+import { ProductPicker } from '../components/ProductPicker';
+import { FieldLabel, TextField } from '../components/Fields';
 import { Icon } from '../components/Icon';
 import { ColourArt } from '../components/ProductArt';
 import { Screen } from '../components/Screen';
@@ -16,7 +17,7 @@ import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
 import { Bag, bagId, baggedBy, isContainer, lockedBy, useBagActions, useBags } from '../store/bags';
-import { colourById, groupOf, productById, productGroupById, visibleGroups } from '../store/catalog';
+import { colourById, groupOf, productById, productGroupById, visibleGroups, productTitle } from '../store/catalog';
 import { useMaterialRates, useMaterials, qtyText, UNIT_TEXT } from '../store/materials';
 import { materialLabel, materialNeed, Order, OrderLine, orderTotal, pieceCost, useCapacity, useOpenOrders, useOpenSales, useOrderActions, useWorkWeek } from '../store/orders';
 import { addWorkDays, Commitment, dayStr, health, Health, LinePlan, parseDay, plan, Plan } from '../store/planner';
@@ -65,7 +66,8 @@ type Planning = ReturnType<typeof usePlanning>;
 
 export default function OrdersScreen() {
   const bi = useBi();
-  const [tab, setTab] = useState<Tab>('check');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(params.tab === 'open' ? 'open' : params.tab === 'targets' ? 'targets' : 'check');
   const [editing, setEditing] = useState<Order | undefined>(undefined);
   const P = usePlanning();
   const { can } = useAuth();
@@ -80,7 +82,7 @@ export default function OrdersScreen() {
   return (
     <Screen header={<ScreenHeader back eyebrow="ऑर्डर · Orders" title={bi('ऑर्डर और उत्पादन लक्ष्य', 'Orders & production targets')} subtitle={bi('ऑर्डर जाँचें, बुक करें, रोज़ का लक्ष्य देखें', 'Check an order, book it, see the daily target')} />}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-        <Chip label={bi('ऑर्डर जाँच', 'Order check')} tone={tab === 'check' ? 'ok' : 'neutral'} selected={tab === 'check'} onPress={() => setTab('check')} />
+        <Chip label={bi('ऑर्डर बुक करें', 'Book order')} tone={tab === 'check' ? 'ok' : 'neutral'} selected={tab === 'check'} onPress={() => setTab('check')} />
         <Chip label={bi(`खुले ऑर्डर${P.orders ? ` (${P.orders.length})` : ''}`, `Open orders${P.orders ? ` (${P.orders.length})` : ''}`)} tone={tab === 'open' ? 'ok' : 'neutral'} selected={tab === 'open'} onPress={() => setTab('open')} />
         <Chip label={bi('उत्पादन लक्ष्य', 'Production targets')} tone={tab === 'targets' ? 'ok' : 'neutral'} selected={tab === 'targets'} onPress={() => setTab('targets')} />
       </ScrollView>
@@ -131,9 +133,20 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
   const [fee, setFee] = useState(editing ? String(editing.deliveryFee || '') : '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [lines, setLines] = useState<DraftLine[]>(() =>
-    editing ? editing.lines.map((l, n) => ({ key: `e${n}`, groupId: groupOf(l.productId).id, productId: l.productId, qty: String(l.qty), rate: String(l.rate) })) : [newLine(0)],
+    editing ? editing.lines.map((l, n) => ({ key: `e${n}`, groupId: groupOf(l.productId).id, productId: l.productId, qty: String(l.qty), rate: String(l.rate) })) : [],
   );
   const [suggest, setSuggest] = useState<Customer[]>([]);
+  const [step, setStep] = useState<'cart' | 'checkout'>('cart');
+  const [draftPid, setDraftPid] = useState<string>(groups[0]?.products[0]?.id ?? '');
+  const [draftQty, setDraftQty] = useState('');
+  const addToCart = () => {
+    const q = Math.round(parseAmount(draftQty));
+    if (q <= 0 || !draftPid) return;
+    const same = lines.find((l) => l.productId === draftPid);
+    if (same) setLine(same.key, { qty: String(Math.round(parseAmount(same.qty)) + q) });
+    else setLines((ls) => [...ls, { ...newLine(ls.length), groupId: groupOf(draftPid).id, productId: draftPid, qty: String(q), rate: String(rateOf(draftPid) || '') }]);
+    setDraftQty('');
+  };
   const [err, setErr] = useState('');
   const [placed, setPlaced] = useState(false);
 
@@ -147,12 +160,6 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
   }, [customer, findCustomers]);
 
   const setLine = (key: string, patch: Partial<DraftLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const pickProduct = (key: string, pid: string) => setLine(key, { productId: pid, rate: String(rateOf(pid) || '') });
-  const pickGroup = (key: string, gid: string) => {
-    const g = groups.find((x) => x.group.id === gid);
-    const p = g?.products[0];
-    setLine(key, { groupId: gid, productId: p?.id ?? '', rate: p ? String(rateOf(p.id) || '') : '' });
-  };
 
   const valid: OrderLine[] = lines.filter((l) => l.productId && parseAmount(l.qty) > 0).map((l) => ({ productId: l.productId, qty: Math.round(parseAmount(l.qty)), rate: parseAmount(l.rate) }));
   const dueOk = !due || /^\d{4}-\d{2}-\d{2}$/.test(due);
@@ -221,6 +228,57 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
           <Chip tone="neutral" label={bi('रद्द', 'Stop editing')} onPress={onCancelEdit} />
         </Card>
       ) : null}
+      <View style={[styles.wrap, styles.gap]}>
+        <Chip label={bi(`1 कार्ट (${valid.length})`, `1 Cart (${valid.length})`)} selected={step === 'cart'} tone={step === 'cart' ? 'ok' : 'neutral'} onPress={() => setStep('cart')} />
+        <Chip label={bi('2 ग्राहक और बुकिंग', '2 Customer & book')} selected={step === 'checkout'} tone={step === 'checkout' ? 'ok' : 'neutral'} onPress={() => valid.length && setStep('checkout')} />
+      </View>
+      {step === 'cart' ? (
+        <>
+          <Card style={styles.gap}>
+            <Text style={type.h2}>{bi('माल चुनें', 'Add to cart')}</Text>
+            <ProductPicker value={draftPid} onChange={setDraftPid} stock={(id) => stockOf(data, id)} />
+            <View style={styles.two}>
+              <View style={styles.flex}>
+                <TextField label="मात्रा · Qty (pcs)" value={draftQty} onChangeText={setDraftQty} numeric />
+              </View>
+              <View style={[styles.flex, styles.addCol]}>
+                <Button hi="कार्ट में डालें" en="Add to cart" onPress={addToCart} disabled={Math.round(parseAmount(draftQty)) <= 0} />
+              </View>
+            </View>
+          </Card>
+          <Card style={styles.gap}>
+            <Text style={type.h2}>{bi(`कार्ट · ${valid.length} माल`, `Cart · ${valid.length} item(s)`)}</Text>
+            {!lines.length ? <Text style={type.small}>{bi('कार्ट ख़ाली है', 'The cart is empty')}</Text> : null}
+            {lines.map((l, i) => {
+              const p = productById(l.productId);
+              const g = groupOf(l.productId);
+              return (
+                <View key={l.key} style={[styles.line, i > 0 && styles.lineTop]}>
+                  <View style={styles.lineHead}>
+                    <ColourArt category={g.category} colour={p.colour} size={36} />
+                    <Text style={[type.bodySemi, styles.flex]} numberOfLines={1}>{bi(productTitle(p, true), productTitle(p))}</Text>
+                    <Text style={type.small}>{bi(`स्टॉक ${groupIN(stockOf(data, l.productId))}`, `Stock ${groupIN(stockOf(data, l.productId))}`)}</Text>
+                    <Pressable onPress={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} accessibilityRole="button" accessibilityLabel="Remove line" hitSlop={8}>
+                      <Icon name="x" size={18} color={colors.destructive} />
+                    </Pressable>
+                  </View>
+                  <View style={styles.two}>
+                    <View style={styles.flex}>
+                      <TextField label="मात्रा · Qty (pcs)" value={l.qty} onChangeText={(t) => setLine(l.key, { qty: t })} numeric />
+                    </View>
+                    <View style={styles.flex}>
+                      <TextField label={p.rateUnit === 'per1000' ? 'रेट ₹ / 1000' : 'रेट ₹ / पीस · per pc'} value={l.rate} onChangeText={(t) => setLine(l.key, { rate: t })} numeric />
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+            {valid.length ? <Button hi="आगे: ग्राहक →" en="Next: customer →" onPress={() => setStep('checkout')} style={styles.gapS} /> : null}
+          </Card>
+          {result ? <Analysis result={result} due={due && dueOk ? due : undefined} P={P} /> : null}
+        </>
+      ) : (
+        <>
       <Card style={styles.gap}>
         <Text style={type.h2}>{bi('ग्राहक और तारीख', 'Customer & date')}</Text>
         <View style={styles.form}>
@@ -247,50 +305,6 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
       </Card>
 
       <Card style={styles.gap}>
-        <Text style={type.h2}>{bi('माल', 'Items')}</Text>
-        {lines.map((l, i) => {
-          const g = groups.find((x) => x.group.id === l.groupId) ?? groups[0];
-          const p = productById(l.productId);
-          const free = stockOf(data, l.productId);
-          return (
-            <View key={l.key} style={[styles.line, i > 0 && styles.lineTop]}>
-              <View style={styles.lineHead}>
-                <ColourArt category={g?.group.category ?? 'other'} colour={p.colour} size={40} />
-                <Text style={[type.bodySemi, styles.flex]} numberOfLines={1}>{bi(p.nameHi, p.nameEn)}</Text>
-                <Text style={type.small}>{bi(`स्टॉक ${groupIN(free)}`, `Stock ${groupIN(free)}`)}</Text>
-                {lines.length > 1 ? (
-                  <Pressable onPress={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} accessibilityRole="button" accessibilityLabel="Remove line" hitSlop={8}>
-                    <Icon name="x" size={18} color={colors.destructive} />
-                  </Pressable>
-                ) : null}
-              </View>
-              {groups.length > 1 ? (
-                <ChoiceRow value={l.groupId} options={groups.map((x) => ({ id: x.group.id, label: bi(x.group.nameHi, x.group.nameEn) }))} onChange={(v) => pickGroup(l.key, v)} />
-              ) : null}
-              <View style={styles.wrap}>
-                {(g?.products ?? []).map((x) => {
-                  const c = colourById(x.colour);
-                  const on = x.id === l.productId;
-                  return (
-                    <Pressable key={x.id} onPress={() => pickProduct(l.key, x.id)} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={x.nameEn} style={[styles.sw, on && { borderColor: c?.hex ?? colors.primary }]}>
-                      <View style={[styles.swDot, { backgroundColor: c?.hex ?? colors.faint }]} />
-                      <Text style={type.chip} numberOfLines={1}>{c ? bi(c.hi, c.en) : bi(x.nameHi, x.nameEn)}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.two}>
-                <View style={styles.flex}>
-                  <TextField label="मात्रा · Qty (pcs)" value={l.qty} onChangeText={(t) => setLine(l.key, { qty: t })} numeric />
-                </View>
-                <View style={styles.flex}>
-                  <TextField label={p.rateUnit === 'per1000' ? 'रेट ₹ / 1000' : 'रेट ₹ / पीस · per pc'} value={l.rate} onChangeText={(t) => setLine(l.key, { rate: t })} numeric />
-                </View>
-              </View>
-            </View>
-          );
-        })}
-        <Button variant="secondary" hi="+ और माल" en="Add item" onPress={() => setLines((ls) => [...ls, newLine(ls.length)])} style={styles.gapS} />
         <View style={[styles.two, styles.gapS]}>
           <View style={styles.flex}>
             <TextField label="भाड़ा ₹ · Delivery fee" value={fee} onChangeText={setFee} numeric />
@@ -314,6 +328,8 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
           'A booked order changes no money or stock; it is added to the production targets. "Confirm as sale" puts it on the customer\'s account.',
         )}
       </Text>
+        </>
+      )}
     </>
   );
 }
@@ -602,26 +618,34 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
                 ) : null}
                 <Button variant="secondary" hi="ऑर्डर PDF" en="Order PDF" onPress={() => router.push({ pathname: '/invoice', params: { order: o.id } })} style={styles.flex} />
               </View>
+              {o.cancelRequest ? (
+                <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>
+                  {bi(`⏳ ${o.cancelRequest.by} ने रद्द करने को कहा · मंज़ूरी बाकी`, `⏳ ${o.cancelRequest.by} asked to cancel · waiting for approval`)}
+                </Text>
+              ) : null}
               {can('sales') ? (
                 <View style={styles.actions}>
                   <Button variant="secondary" hi="बदलें" en="Edit" onPress={() => onEdit(o)} style={styles.flex} />
                   <Button hi="बिल बनाएँ" en="Make bill" onPress={() => router.push({ pathname: '/sales', params: { order: o.id } })} style={styles.flex} />
-                  <Button
-                    variant={sure === `x:${o.id}` ? 'danger' : 'secondary'}
-                    hi={sure === `x:${o.id}` ? 'पक्का रद्द? बैग वापस' : 'रद्द'}
-                    en={sure === `x:${o.id}` ? 'Sure? Bags go back' : 'Cancel'}
-                    disabled={submit.busy}
-                    onPress={() =>
-                      sure === `x:${o.id}`
-                        ? submit
-                            .run(async () => {
-                              await bagActions.release({ kind: 'order', id: o.id }, P.bags);
-                              await actions.cancel(o);
-                            })
-                            .then(() => setSure(''))
-                        : setSure(`x:${o.id}`)
-                    }
-                  />
+                  {o.cancelRequest && !can('approve') ? null : (
+                    <Button
+                      variant={sure === `x:${o.id}` ? 'danger' : 'secondary'}
+                      hi={sure === `x:${o.id}` ? (can('approve') ? 'पक्का रद्द? बैग वापस' : 'मंज़ूरी माँगें?') : can('approve') ? 'रद्द' : 'रद्द करवाएँ'}
+                      en={sure === `x:${o.id}` ? (can('approve') ? 'Sure? Bags go back' : 'Ask approver?') : can('approve') ? 'Cancel' : 'Request cancel'}
+                      disabled={submit.busy}
+                      onPress={() =>
+                        sure === `x:${o.id}`
+                          ? submit
+                              .run(async () => {
+                                if (!can('approve')) return actions.requestCancel(o);
+                                await bagActions.release({ kind: 'order', id: o.id }, P.bags);
+                                await actions.cancel(o);
+                              })
+                              .then(() => setSure(''))
+                          : setSure(`x:${o.id}`)
+                      }
+                    />
+                  )}
                 </View>
               ) : null}
             </Card>
@@ -833,6 +857,7 @@ function TargetsTab({ P }: { P: Planning }) {
 }
 
 const styles = StyleSheet.create({
+  addCol: { justifyContent: 'flex-end' },
   bagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, padding: 8, borderRadius: radius.md, backgroundColor: colors.sage },
   packBox: { gap: 10, marginTop: 12, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
   packLine: { gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },

@@ -8,7 +8,9 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { useSheets } from '../components/sheets/SheetHost';
 import { StatusPill, stockState } from '../components/StockMeter';
 import { Text } from '../components/Text';
-import { TodayCarousel } from '../components/TodayCarousel';
+import { HomeTrials, TodayCarousel } from '../components/TodayCarousel';
+import { mouldTag, roundLabel, useModules, useTrials } from '../store/trials';
+import { useMachines } from '../store/machines';
 import { useHomeTargets } from '../store/targets';
 import { VisitCount } from '../components/VisitCount';
 import { Card, EmptyNote, FadeIn, Hairline, Label, Pair, SectionHeader } from '../components/ui';
@@ -31,11 +33,12 @@ import { VividHome } from '../components/vivid/VividHome';
 import { colors, radius, shadow, type } from '../theme/tokens';
 import { BRAND } from '../config/brand';
 
-type QuickAction = 'production' | 'sale' | 'quicksale' | 'payment' | 'expense';
+type QuickAction = 'production' | 'sale' | 'quicksale' | 'order' | 'payment' | 'expense';
 const QUICK: { icon: PhIconName; hi: string; en: string; action: QuickAction; perm: PermKey; tint: string }[] = [
   { icon: 'factory', hi: 'उत्पादन जोड़ें', en: 'Add production', action: 'production', perm: 'production', tint: colors.tileGreen },
   { icon: 'shopping-cart', hi: 'बिक्री जोड़ें', en: 'Add sale', action: 'sale', perm: 'sales', tint: colors.tileOrange },
   { icon: 'basket', hi: 'तुरंत बिक्री', en: 'Quick sale', action: 'quicksale', perm: 'billing', tint: colors.tileOrange },
+  { icon: 'clipboard-text', hi: 'ऑर्डर बुक करें', en: 'Book order', action: 'order', perm: 'orders', tint: colors.tileBlue },
   { icon: 'currency-inr', hi: 'भुगतान जोड़ें', en: 'Add payment', action: 'payment', perm: 'payments', tint: colors.tileBlue },
   { icon: 'receipt', hi: 'खर्च जोड़ें', en: 'Add expense', action: 'expense', perm: 'expenses', tint: colors.tileViolet },
 ];
@@ -85,8 +88,24 @@ function Dashboard() {
   const mood = useMood();
   const targets = useHomeTargets();
 
+  const trialsOn = !!useModules().modules?.trials && can('trials') && !VIVID;
+  const tr = useTrials(trialsOn);
+  const { active: activeMachines } = useMachines();
+  const homeTrials = useMemo<HomeTrials | undefined>(() => {
+    if (!trialsOn || !tr.data) return undefined;
+    const t = tr.data.trials;
+    return {
+      running: t.filter((x) => x.status === 'running').map((x) => ({ id: x.id, tag: mouldTag(x.mouldNo), name: x.mouldName, round: roundLabel(x.round), machine: x.machineName, party: x.party, since: x.startedAt ?? x.plannedStart })),
+      machines: Math.max(activeMachines.length, 1),
+      booked: t.filter((x) => x.status === 'booked').length,
+      correction: tr.data.moulds.filter((m) => m.status === 'correction').length,
+      unbilled: t.filter((x) => x.status === 'done' && !x.invoiceId).length,
+    };
+  }, [trialsOn, tr.data, activeMachines.length]);
+
   const onQuick = (a: QuickAction) => {
     if (a === 'sale') router.navigate('/sales');
+    else if (a === 'order') router.push('/orders?tab=book');
     else if (a === 'production') sheets.open({ kind: 'production', mode: 'production' });
     else sheets.open({ kind: a });
   };
@@ -118,8 +137,9 @@ function Dashboard() {
           </View>
           <TodayCarousel
             targets={targets}
-            onOpen={(p) => (p === 'orders' ? router.push('/orders') : p === 'bags' ? router.push('/bags') : p === 'dues' ? router.push('/customers') : router.push({ pathname: '/reports', params: { kind: p } }))}
+            onOpen={(p) => (p === 'trials' ? router.push('/trials') : p === 'orders' ? router.push('/orders') : p === 'bags' ? router.push('/bags') : p === 'dues' ? router.push('/customers') : router.push({ pathname: '/reports', params: { kind: p } }))}
             periods={periods}
+            trials={homeTrials}
             money={money}
             produced={produced}
             sales={money ? { total: today.total, received: today.received, orders: today.orders.length } : undefined}

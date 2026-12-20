@@ -151,7 +151,7 @@ export interface Purchase {
   qty: number; // in `unit`
   unit: MatUnit;
   baseQty: number; // in the material's stock unit
-  rate: number; // ₹ per `unit` (per bag for cement)
+  rate: number; // ₹ per `unit` (e.g. per bag)
   total: number;
   supplier: string;
   supplierPhone?: string;

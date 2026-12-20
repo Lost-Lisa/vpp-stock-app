@@ -3,13 +3,15 @@
 import React, { useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '../components/Icon';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { lineText, useProdUses } from '../store/recipes';
 import { ProductIcon } from '../components/ProductIcon';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { useSheets } from '../components/sheets/SheetHost';
 import { Text } from '../components/Text';
+import { SupplierPayments } from '../components/SupplierPayments';
+import { PartyMaterial } from '../components/PartyMaterial';
 import { Button, Card, Chip, EmptyNote, Hairline, Label, SectionHeader, SkeletonCard } from '../components/ui';
 import { rupee, rupeeShort } from '../lib/format';
 import { useBi } from '../lib/lang';
@@ -18,9 +20,20 @@ import { groupOfMaterial, MAT_GROUPS, Material, Purchase, qtyText, stockKey, tod
 import { PhIconName } from '../theme/phIcons';
 import { colors, type } from '../theme/tokens';
 
+type MatView = 'stock' | 'purchases' | 'dues' | 'vendor' | 'use';
+const VIEWS: { id: MatView; hi: string; en: string; show: (buys: boolean, party: boolean) => boolean }[] = [
+  { id: 'stock', hi: 'स्टॉक', en: 'Stock', show: () => true },
+  { id: 'purchases', hi: 'खरीद का इतिहास', en: 'Purchase history', show: (b) => b },
+  { id: 'dues', hi: 'सप्लायर बकाया', en: 'Supplier dues', show: (b) => b },
+  { id: 'vendor', hi: 'पार्टी / वेंडर स्टॉक', en: 'Vendor stock', show: (_b, p) => p },
+  { id: 'use', hi: 'इस्तेमाल', en: 'Usage', show: () => true },
+];
+
 export default function MaterialsScreen() {
   const bi = useBi();
   const { can, isAdmin } = useAuth();
+  const params = useLocalSearchParams<{ view?: string }>();
+  const [view, setView] = useState<MatView>(VIEWS.some((v) => v.id === params.view) ? (params.view as MatView) : 'stock');
   const sheets = useSheets();
   const write = can('materials');
   const seeBuys = can('materials') || can('seeMoney');
@@ -62,7 +75,14 @@ export default function MaterialsScreen() {
           <Button variant="secondary" hi="इस्तेमाल" en="Use / stock" onPress={() => sheets.open({ kind: 'materialUse' })} style={styles.flex} />
         </View>
       ) : null}
+      <View style={[styles.chips, styles.viewRow]}>
+        {VIEWS.filter((v) => v.show(seeBuys, can('materials') || can('trials'))).map((v) => (
+          <Chip key={v.id} label={bi(v.hi, v.en)} selected={view === v.id} tone={view === v.id ? 'ok' : 'neutral'} onPress={() => setView(v.id)} />
+        ))}
+      </View>
 
+      {view === 'stock' ? (
+      <>
       <SectionHeader hi="स्टॉक" en="Stock now" />
       {!stock ? (
         <SkeletonCard lines={4} />
@@ -96,8 +116,11 @@ export default function MaterialsScreen() {
         </View>
       ) : null}
       {isAdmin ? <Button variant="secondary" hi="नया सामान जोड़ें" en="Add another material" onPress={() => sheets.open({ kind: 'material' })} style={styles.gap} /> : null}
+      </>
+      ) : null}
 
-      {seeBuys ? (
+      {seeBuys && view === 'dues' ? <SupplierPayments canPay={can('materials') || can('payments')} /> : null}
+      {seeBuys && view === 'purchases' ? (
         <>
           <SectionHeader hi={`ऑर्डर, आना बाकी · ${open.length}`} en={`Ordered, not delivered · ${open.length}`} />
           <Card flush>
@@ -140,6 +163,9 @@ export default function MaterialsScreen() {
         </>
       ) : null}
 
+      {view === 'vendor' && (can('materials') || can('trials')) ? <PartyMaterial canWrite={can('materials') || can('trials')} /> : null}
+      {view === 'use' ? (
+      <>
       <SectionHeader hi="उत्पादन में लगा माल" en="Used in production" />
       <Button variant="secondary" hi="कच्चा माल प्रति उत्पाद (अनुपात)" en="Raw material per product (recipes)" onPress={() => router.push('/recipes')} style={styles.recipesBtn} />
       <Card flush>
@@ -189,6 +215,8 @@ export default function MaterialsScreen() {
           ))
         )}
       </Card>
+      </>
+      ) : null}
     </Screen>
   );
 }
@@ -324,6 +352,7 @@ const styles = StyleSheet.create({
   iconLow: { backgroundColor: '#FBE3E1' },
   right: { alignItems: 'flex-end', gap: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  viewRow: { marginTop: 12 },
   calls: { flexDirection: 'row', gap: 6, marginTop: 6 },
   spend: { marginTop: -4, marginBottom: 8 },
   recipesBtn: { marginBottom: 10 },

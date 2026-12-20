@@ -17,7 +17,7 @@ export function MaterialUseSheet({ materialId, mode = 'use', onDone }: { materia
   const stamp = useStamp();
   const submit = useSubmit();
   const [type, setType] = useState<MoveType>(mode);
-  const [mid, setMid] = useState(materialId ?? 'cement');
+  const [mid, setMid] = useState(materialId ?? 'pp');
   const m = materials.find((x) => x.id === mid) ?? materials[0];
   const [size, setSize] = useState('');
   const [qty, setQty] = useState('');

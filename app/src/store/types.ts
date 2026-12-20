@@ -28,6 +28,8 @@ export interface Product {
   photoId?: string;
   /** hidden products keep their history but leave lists and pickers */
   hidden?: boolean;
+  /** removed by the admin: gone from every list; old records still show its name */
+  deleted?: boolean;
   /** group it belongs to (e.g. "Mug 1L"); each colour is one product in the group (schema 4) */
   groupId?: string;
   /** quality batch inside the group; missing = the group's standard batch */
@@ -50,6 +52,8 @@ export interface Batch {
   /** material it is made from (raw material id, e.g. pp, hdpe, regrind) */
   materialId?: string;
   materialSize?: string;
+  /** type of that material (Virgin, Medium, Low …): the batch is named after it */
+  materialType?: string;
   note?: string;
   /** the group's normal batch: new colours join it and a group rate update applies to it */
   standard?: boolean;
@@ -97,6 +101,11 @@ export interface Movement extends Stamp {
   reason?: RejectReason;
   note?: string;
   refId?: string; // sale id for sale movements
+  /** production entries wait for an approver; stock counts them at once, a rejection takes them back out */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
+  approvedAt?: string;
+  machineName?: string;
 }
 
 export type Vehicle = 'tempo' | 'truck' | 'self';
@@ -166,6 +175,43 @@ export interface Payment extends Stamp {
   amount: number;
   mode: PayMode;
   saleId?: string;
+  /** when the money actually moved, as written on the bank / UPI slip (local "YYYY-MM-DD HH:MM") */
+  paidOn?: string;
+  /** UTR / UPI / cheque number */
+  ref?: string;
+  /** bank or UPI app it came through */
+  bank?: string;
+  note?: string;
+  /** paymentProofs/{id}: compressed photo or screenshot of the transaction */
+  proofId?: string;
+  /** cash: who took the money in hand (they hold it until a cash deposit) */
+  receivedBy?: string;
+  receivedByName?: string;
+}
+
+/** Cash someone was holding, paid into the firm's bank account. */
+export interface CashDeposit extends Stamp {
+  id: string;
+  amount: number;
+  /** who handed the cash over */
+  fromUid?: string;
+  fromName: string;
+  bank?: string;
+  ref?: string;
+  paidOn?: string;
+  note?: string;
+  proofId?: string;
+}
+
+export interface PaymentDetails {
+  paidOn?: string;
+  ref?: string;
+  bank?: string;
+  note?: string;
+  /** JPEG data URL */
+  proof?: string;
+  receivedBy?: string;
+  receivedByName?: string;
 }
 
 export type ExpenseCategory = 'diesel' | 'electricity' | 'labour' | 'repair' | 'other';
@@ -175,7 +221,9 @@ export interface Expense extends Stamp {
   category: ExpenseCategory;
   note?: string;
   amount: number;
-  paidBy: string; // partner id
+  paidBy: string; // partner id, or 'other' (someone outside the partners paid on the firm's behalf)
+  /** who paid when paidBy is 'other' */
+  paidByName?: string;
 }
 
 export interface Repayment extends Stamp {
@@ -215,9 +263,9 @@ export type PermKey =
   // raw material purchases & use
   | 'materials'
   // finer access (unset = follows the older permission it came from, see PERM_FALLBACK)
-  | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports';
+  | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports' | 'trials' | 'approve';
 export type Perms = Partial<Record<PermKey, boolean>>;
-export type GroupId = 'owner' | 'manager' | 'sales' | 'worker' | 'viewer' | 'custom';
+export type GroupId = 'owner' | 'manager' | 'approver' | 'sales' | 'worker' | 'viewer' | 'custom';
 export type MemberStatus = 'pending' | 'active' | 'disabled';
 
 export interface Member {

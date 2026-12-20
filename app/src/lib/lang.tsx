@@ -161,6 +161,8 @@ const HI_EN: Record<string, string> = {
   'Android ऐप डाउनलोड करें': 'Download Android app',
   'फ़ोन में खोलें, "अनजान ऐप" की अनुमति दें': 'Open on the phone and allow install from this source',
   'होम': 'Home',
+  'ट्रायल': 'Trials',
+  'मंज़ूरी': 'Approvals',
   'दोनों': 'Both',
   'हिं': 'HI',
   'यह डेटाबेस अभी खाली है। आप इसके पहले Admin बनेंगे और बाकी लोगों को मंज़ूरी देंगे।': 'This database is empty. You become the first Admin and approve everyone else.',

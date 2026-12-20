@@ -7,15 +7,17 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { QuickSale } from '../components/QuickSale';
 import { Barcode } from '../components/Barcode';
 import { CameraScan, cameraScanAvailable } from '../components/CameraScan';
-import { ChoiceRow, TextField } from '../components/Fields';
+import { ChoiceRow, SelectField, TextField } from '../components/Fields';
 import { Icon } from '../components/Icon';
+import { ProductIcon } from '../components/ProductIcon';
+import { useBrand } from '../store/brand';
+import { Area, BIN, useAreas, useMoveBags } from '../store/storage';
 import { ColourArt } from '../components/ProductArt';
 import { Screen } from '../components/Screen';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
 import { Button, Card, Chip, EmptyNote, ErrorNote, FadeIn, Label, SkeletonCard } from '../components/ui';
 import { dataAttr } from '../components/WebPolish';
-import { BRAND } from '../config/brand';
 import { backend } from '../lib/backend';
 import { bumpMaterials } from '../store/materials';
 import { printDoc } from '../lib/printDoc';
@@ -23,7 +25,7 @@ import { groupIN, parseAmount } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
-import { Bag, bagCode, baggedBy, bagId, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
+import { Bag, bagCode, baggedBy, bagId, bagTagNo, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
 import { colourById, groupOf, productById, visibleGroups } from '../store/catalog';
 import { useOpenSales } from '../store/orders';
 import { stockOf } from '../store/selectors';
@@ -38,7 +40,7 @@ const splitText = (split: number[]) => {
   const rest = split.slice(full);
   return [full > 1 ? `${full} × ${groupIN(split[0])}` : groupIN(split[0]), ...rest.map(groupIN)].join(' + ');
 };
-const bagNos = (bags: Bag[]) => bags.map((b) => bagId(b.no)).join(' ');
+const bagNos = (bags: Bag[]) => bags.map((b) => bagTagNo(b)).join(' ');
 
 export default function BagsScreen() {
   const bi = useBi();
@@ -48,7 +50,7 @@ export default function BagsScreen() {
   const { bags, err } = useBags();
   const [open, setOpen] = useState<number | undefined>(params.bag ? parseBagNo(params.bag) : undefined);
   const [print, setPrint] = useState<number[] | undefined>(undefined);
-  const [tab, setTab] = useState<'bags' | 'reserved' | 'history'>('bags');
+  const [tab, setTab] = useState<'bags' | 'rooms' | 'reserved' | 'history'>('bags');
   const write = can('bags');
   const list = useMemo(() => bags ?? [], [bags]);
   const bagged = useMemo(() => baggedBy(list), [list]);
@@ -63,6 +65,7 @@ export default function BagsScreen() {
       {open === undefined && !print ? (
         <View style={[styles.wrap, styles.gap]}>
           <Chip tone={tab === 'bags' ? 'ok' : 'neutral'} selected={tab === 'bags'} label={bi('बैग', 'Bags')} onPress={() => setTab('bags')} />
+          <Chip tone={tab === 'rooms' ? 'ok' : 'neutral'} selected={tab === 'rooms'} label={bi('जगह / कमरे', 'Storage & rooms')} onPress={() => setTab('rooms')} />
           <Chip tone={tab === 'reserved' ? 'ok' : 'neutral'} selected={tab === 'reserved'} label={bi(`ग्राहक के लिए रखे (${reserved.filter((b) => !isContainer(b)).length})`, `Reserved (${reserved.filter((b) => !isContainer(b)).length})`)} onPress={() => setTab('reserved')} />
           <Chip tone={tab === 'history' ? 'ok' : 'neutral'} selected={tab === 'history'} label={bi('टैग इतिहास', 'Tag history')} onPress={() => setTab('history')} />
         </View>
@@ -81,6 +84,8 @@ export default function BagsScreen() {
             <Button variant="secondary" hi="वापस" en="Back to all bags" onPress={() => setOpen(undefined)} style={styles.gapS} />
           </Card>
         )
+      ) : tab === 'rooms' ? (
+        <Storage bags={list} write={write} onOpen={setOpen} />
       ) : tab === 'reserved' ? (
         <Reserved bags={list} onOpen={setOpen} onPrint={setPrint} />
       ) : tab === 'history' ? (
@@ -262,19 +267,160 @@ function AddEmpty({ bags, onAdded }: { bags: Bag[]; onAdded: (nos: number[]) => 
 
 // ───────────── overview ─────────────
 
-function BagTile({ bag, onPress }: { bag: Bag; onPress: () => void }) {
+function BagTile({ bag, onPress, area, picked }: { bag: Bag; onPress: () => void; area?: string; picked?: boolean }) {
   const hex = hexOf(bag.productId);
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`Bag ${bagId(bag.no)}`} style={[styles.tile, bag.status === 'empty' && styles.tileEmpty]} {...dataAttr({ lift: '' })}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={picked !== undefined ? { selected: picked } : undefined} accessibilityLabel={`Bag ${bagId(bag.no)}`} style={[styles.tile, bag.status === 'empty' && styles.tileEmpty, picked && styles.tilePicked]} {...dataAttr({ lift: '' })}>
       <View style={[styles.tileBand, { backgroundColor: bag.status === 'empty' ? colors.border : hex }]} />
-      <Text style={styles.tileNo}>{bagId(bag.no)}</Text>
+      <Text style={styles.tileNo}>{bagTagNo(bag)}</Text>
       <Text style={type.small}>{isContainer(bag) ? '▣' : bag.status === 'empty' ? '—' : groupIN(bag.qty)}</Text>
       {bag.lockedFor ? (
         <Text style={styles.tileLock} numberOfLines={1}>
           {`🔒 ${bag.lockedFor.customer}`}
         </Text>
       ) : null}
+      {area ? (
+        <Text style={styles.tileLock} numberOfLines={1}>
+          {bag.area === 'bin' ? '🗑 Bin' : `📍 ${area}`}
+        </Text>
+      ) : null}
     </Pressable>
+  );
+}
+
+/** Where bags are kept: firm-named rooms/racks plus the Dustbin / Recycle area. Pick bags, move them. */
+function Storage({ bags, write, onOpen }: { bags: Bag[]; write: boolean; onOpen: (no: number) => void }) {
+  const bi = useBi();
+  const { areas, active, nameOf, save } = useAreas();
+  const move = useMoveBags();
+  const submit = useSubmit();
+  const [where, setWhere] = useState<string>('all');
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [to, setTo] = useState('');
+  const [newName, setNewName] = useState('');
+  const [manage, setManage] = useState(false);
+  if (!areas) return <SkeletonCard lines={4} style={styles.gap} />;
+  const live = bags.filter((b) => b.status !== 'gone' && !b.inside);
+  const known = new Set([...active.map((a) => a.id), BIN.id]);
+  const inArea = (id: string) => live.filter((b) => (id === 'none' ? !b.area || !known.has(b.area) : b.area === id));
+  const order = (l: Bag[]) =>
+    l.slice().sort((a, b) => (groupOf(a.productId ?? '').id ?? '').localeCompare(groupOf(b.productId ?? '').id ?? '') || (a.productId ?? '').localeCompare(b.productId ?? '') || a.no - b.no);
+  const shown = order(where === 'all' ? live : inArea(where));
+  const spots: { id: string; label: string }[] = [
+    { id: 'all', label: bi(`सब (${live.length})`, `All (${live.length})`) },
+    { id: 'none', label: bi(`बिना जगह (${inArea('none').length})`, `Not placed (${inArea('none').length})`) },
+    ...active.map((a) => ({ id: a.id, label: `${a.name} (${inArea(a.id).length})` })),
+    { id: BIN.id, label: bi(`🗑 कूड़ा / रीसायकल (${inArea(BIN.id).length})`, `🗑 Dustbin / Recycle (${inArea(BIN.id).length})`) },
+  ];
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const doMove = () =>
+    submit.run(async () => {
+      const target = to === 'none' ? null : to;
+      await move(bags.filter((b) => picked.includes(b.id)), target, target ? nameOf(target) : '');
+      setPicked([]);
+      setPicking(false);
+    });
+  const addArea = () =>
+    submit.run(async () => {
+      const name = newName.trim().slice(0, 40);
+      if (!name) return;
+      const id = `a${Date.now().toString(36)}`;
+      await save([...(areas ?? []), { id, name, active: true }]);
+      setNewName('');
+    });
+  const dropArea = (a: Area) =>
+    submit.run(async () => {
+      if (inArea(a.id).length) throw new Error(bi('पहले इस जगह के बैग कहीं और रखें', 'Move the bags out of this place first'));
+      await save((areas ?? []).map((x) => (x.id === a.id ? { ...x, active: false } : x)));
+      if (where === a.id) setWhere('all');
+    });
+
+  return (
+    <>
+      <Card style={styles.gap}>
+        <View style={styles.headRow}>
+          <Text style={[type.h2, styles.flex]}>{bi('बैग कहाँ रखे हैं', 'Where the bags are')}</Text>
+          {write ? <Chip label={bi('जगहें', 'Places')} tone={manage ? 'ok' : 'neutral'} selected={manage} onPress={() => setManage(!manage)} /> : null}
+        </View>
+        {manage ? (
+          <View style={styles.gapS}>
+            {active.map((a) => (
+              <View key={a.id} style={styles.row}>
+                <Text style={[type.bodySemi, styles.flex]}>{`📍 ${a.name}`}</Text>
+                <Chip tone="neutral" label={bi('हटाएँ', 'Remove')} onPress={() => dropArea(a)} />
+              </View>
+            ))}
+            <Text style={type.small}>{bi('🗑 कूड़ा / रीसायकल हमेशा रहता है: यहाँ के बैग बिक्री में अपने-आप नहीं चुने जाते।', '🗑 Dustbin / Recycle is always there: bags in it are never auto-picked for a sale.')}</Text>
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <TextField label="नई जगह · New place (e.g. Storage 1, Godown, Rack A)" value={newName} onChangeText={setNewName} maxLength={40} />
+              </View>
+              <Button hi="जोड़ें" en="Add" onPress={addArea} disabled={submit.busy || !newName.trim()} />
+            </View>
+          </View>
+        ) : null}
+        <View style={[styles.wrap, styles.gapS]}>
+          {spots.map((x) => (
+            <Chip key={x.id} label={x.label} tone={where === x.id ? 'ok' : 'neutral'} selected={where === x.id} onPress={() => { setWhere(x.id); setPicked([]); }} />
+          ))}
+        </View>
+        {write ? (
+          <View style={[styles.wrap, styles.gapS]}>
+            <Chip label={picking ? bi('चुनना बंद', 'Stop picking') : bi('बैग चुनें और रखें', 'Pick bags to move')} tone={picking ? 'ok' : 'neutral'} selected={picking} onPress={() => { setPicking(!picking); setPicked([]); }} />
+            {picking ? <Chip label={bi('सब चुनें', 'Pick all shown')} onPress={() => setPicked(shown.map((b) => b.id))} /> : null}
+          </View>
+        ) : null}
+        {picking && picked.length ? (
+          <View style={styles.gapS}>
+            <SelectField
+              label={bi(`${picked.length} बैग यहाँ रखें`, `Put ${picked.length} bag(s) in`)}
+              value={to}
+              onChange={setTo}
+              options={[{ value: '', label: '— चुनें · choose' }, ...active.map((a) => ({ value: a.id, label: `📍 ${a.name}` })), { value: BIN.id, label: '🗑 Dustbin / Recycle' }, { value: 'none', label: bi('बिना जगह', 'No place') }]}
+            />
+            <Button hi="रखें" en="Move bags" onPress={doMove} disabled={submit.busy || !to} style={styles.gapS} />
+          </View>
+        ) : null}
+        <ErrorNote message={submit.error} />
+      </Card>
+      <Card style={styles.gap}>
+        {shown.length ? (
+          <View style={styles.tiles}>
+            {shown.map((b) => (
+              <BagTile key={b.id} bag={b} area={where === 'all' ? nameOf(b.area) : undefined} picked={picking ? picked.includes(b.id) : undefined} onPress={() => (picking ? toggle(b.id) : onOpen(b.no))} />
+            ))}
+          </View>
+        ) : (
+          <EmptyNote hi="यहाँ कोई बैग नहीं" en="No bags here" />
+        )}
+      </Card>
+    </>
+  );
+}
+
+/** Where one bag is kept, with a quick move. */
+function PlaceRow({ bag, write }: { bag: Bag; write: boolean }) {
+  const bi = useBi();
+  const { active, nameOf } = useAreas();
+  const move = useMoveBags();
+  const submit = useSubmit();
+  const here = bag.area ?? '';
+  return (
+    <View style={styles.gapS}>
+      <Text style={[type.bodySemi, bag.area === 'bin' ? { color: colors.destructive } : null]}>
+        {bag.area === 'bin' ? bi('🗑 कूड़ा / रीसायकल में', '🗑 In Dustbin / Recycle') : bag.area ? `📍 ${nameOf(bag.area)}` : bi('📍 जगह तय नहीं', '📍 No place set')}
+      </Text>
+      {write ? (
+        <SelectField
+          label={bi('जगह बदलें', 'Move to')}
+          value={here}
+          onChange={(v) => submit.run(() => move([bag], v || null, v ? nameOf(v) : ''))}
+          options={[{ value: '', label: bi('बिना जगह', 'No place') }, ...active.map((a) => ({ value: a.id, label: `📍 ${a.name}` })), { value: BIN.id, label: '🗑 Dustbin / Recycle' }]}
+        />
+      ) : null}
+      <ErrorNote message={submit.error} />
+    </View>
   );
 }
 
@@ -446,6 +592,7 @@ const LOG_TEXT: Record<BagLogKind, { hi: string; en: string; sign: string }> = {
   unlock: { hi: 'रखा हटाया (वापस स्टॉक)', en: 'Released to stock', sign: '' },
   into: { hi: 'कंटेनर में बैग जोड़े', en: 'Bags put in container', sign: '+' },
   container: { hi: 'कंटेनर बना', en: 'Container made', sign: '' },
+  place: { hi: 'जगह बदली', en: 'Moved to', sign: '' },
 };
 
 function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag: Bag; bags: Bag[]; loose: number; write: boolean; onClose: () => void; onPrint: () => void; onOpen: (no: number) => void }) {
@@ -503,7 +650,7 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
       <Card style={styles.gap}>
         <View style={styles.headRow}>
           <View style={[styles.bigTag, { borderColor: hex }]}>
-            <Text style={styles.bigNo}>{bagId(bag.no)}</Text>
+            <Text style={styles.bigNo}>{bagTagNo(bag)}</Text>
             <Text style={[type.chip, { color: colors.mutedForeground }]}>{bi('बैग', 'BAG')}</Text>
           </View>
           <View style={styles.flex}>
@@ -514,6 +661,7 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
               </Text>
             ) : null}
             {bag.inside ? <Text style={type.small}>{bi(`कंटेनर ${bagId(bag.inside)} में`, `Inside container ${bagId(bag.inside)}`)}</Text> : null}
+            {bag.status !== 'gone' ? <PlaceRow bag={bag} write={write} /> : null}
             <Text style={type.small}>{bag.status === 'filled' ? bi(`${groupIN(bag.qty)} पीस अंदर`, `${groupIN(bag.qty)} pcs inside`) : bi('किसी भी माल में भर सकते हैं', 'Can be filled with any product')}</Text>
             {p ? <Text style={type.small}>{bi(`इस रंग के खुले पीस: ${groupIN(loose)}`, `Loose pieces of this colour: ${groupIN(loose)}`)}</Text> : null}
           </View>
@@ -691,6 +839,7 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
 // ───────────── printable tags ─────────────
 
 function TagSheet({ nos, bags, onClose }: { nos: number[]; bags: Bag[]; onClose: () => void }) {
+  const brand = useBrand();
   const bi = useBi();
   const list = nos.map((no) => bags.find((b) => b.no === no)).filter((b): b is Bag => !!b);
   return (
@@ -714,8 +863,11 @@ function TagSheet({ nos, bags, onClose }: { nos: number[]; bags: Bag[]; onClose:
               <View style={[styles.tagBand, { backgroundColor: c?.hex ?? colors.border }]} />
               <View style={styles.tagBody}>
                 <View style={styles.tagHead}>
-                  <Text style={styles.tagFirm}>{BRAND.short}</Text>
-                  <Text style={styles.tagNo}>{bagId(b.no)}</Text>
+                  <View style={styles.tagIconRow}>
+                    {p ? <ProductIcon icon={p.icon} photoId={p.photoId} width={34} height={34} radius={8} /> : <Icon name={isContainer(b) ? 'cube' : 'tote'} size={26} color="#111" />}
+                    <Text style={styles.tagFirm}>{brand.short}</Text>
+                  </View>
+                  <Text style={styles.tagNo}>{bagTagNo(b)}</Text>
                 </View>
                 <Text style={styles.tagName} numberOfLines={1}>{p ? p.nameEn : isContainer(b) ? `Container · ${b.customer ?? ''}` : 'Empty bag'}</Text>
                 <Text style={styles.tagSub} numberOfLines={1}>
@@ -755,6 +907,7 @@ const styles = StyleSheet.create({
   tileEmpty: { borderStyle: 'dashed' },
   tileBand: { alignSelf: 'stretch', height: 6, marginBottom: 6 },
   tileNo: { fontFamily: type.num.fontFamily, fontSize: 18, fontWeight: '800', color: colors.foreground, letterSpacing: 0.5 },
+  tilePicked: { borderColor: colors.primary, borderWidth: 2, backgroundColor: colors.card },
   tilePrint: { justifyContent: 'center', paddingTop: 8, borderStyle: 'dashed', gap: 2 },
   bigTag: { width: 84, height: 84, borderRadius: radius.lg, borderWidth: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
   bigNo: { fontFamily: type.num.fontFamily, fontSize: 28, fontWeight: '800', color: colors.foreground },
@@ -764,7 +917,8 @@ const styles = StyleSheet.create({
   tag: { width: 280, flexDirection: 'row', borderWidth: 1.5, borderColor: '#111', borderRadius: 10, overflow: 'hidden', backgroundColor: '#fff' },
   tagBand: { width: 14 },
   tagBody: { flex: 1, padding: 10, gap: 2, alignItems: 'flex-start' },
-  tagHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', alignSelf: 'stretch' },
+  tagHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' },
+  tagIconRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   tagFirm: { fontSize: 12, fontWeight: '800', color: '#111', letterSpacing: 1 },
   tagNo: { fontSize: 34, fontWeight: '900', color: '#111', letterSpacing: 1 },
   tagName: { fontSize: 15, fontWeight: '700', color: '#111' },

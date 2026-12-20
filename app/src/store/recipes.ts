@@ -117,7 +117,7 @@ export function scale(r: Recipe, qty: number) {
   };
 }
 
-/** "Cement 1 : Fly ash 6.4 : Stone dust 2" by weight (smallest = 1). */
+/** "PP 1 : Masterbatch 0.02" by weight (smallest = 1). */
 export function ratioText(items: RecipeItem[], materials: Material[], bi: (h: string, e: string) => string) {
   const parts = items
     .map((i) => {

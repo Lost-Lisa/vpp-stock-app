@@ -20,7 +20,7 @@ export interface ProducedRow {
 }
 
 interface Props {
-  onOpen?: (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags') => void;
+  onOpen?: (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags' | 'trials') => void;
   /** classic: first slide with open orders, today's targets and pieces not in bags */
   targets?: HomeTargets;
   produced: ProducedRow[];
@@ -29,6 +29,16 @@ interface Props {
   /** this week / this month totals (null while loading) */
   periods?: { week: PeriodTotals; month: PeriodTotals } | null;
   money?: boolean;
+  /** classic + trials turned on: what runs on the machines now */
+  trials?: HomeTrials;
+}
+
+export interface HomeTrials {
+  running: { id: string; tag: string; name: string; round: string; machine: string; party: string; since: string }[];
+  machines: number;
+  booked: number;
+  correction: number;
+  unbilled: number;
 }
 
 // Slides on its own until the person moves it (swipe with finger, mouse drag, trackpad, or a dot).
@@ -38,7 +48,7 @@ let userSlid = false;
 const SWIPE_PX = 40;
 
 /** Today at a glance: business (production + sales + dues) → week/month. Swipe, tap the dots, or let it slide. */
-export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, targets }: Props) {
+export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, targets, trials }: Props) {
   const { tr } = useLang();
   const bi = useBi();
   const [width, setWidth] = useState(0);
@@ -47,7 +57,7 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, t
   /** when the carousel last scrolled itself, so its own scroll is not taken for a swipe */
   const autoAt = useRef(0);
   const lead = !VIVID && !!targets && (targets.seesOrders || targets.looseTotal > 0);
-  const pages = (lead ? 1 : 0) + 1 + (periods ? 1 : 0);
+  const pages = (lead ? 1 : 0) + (trials ? 1 : 0) + 1 + (periods ? 1 : 0);
 
   const goTo = (i: number, animated = true) => {
     setIndex(i);
@@ -87,7 +97,7 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, t
 
   // Web: drag with the mouse to swipe (fingers and trackpads already scroll it). A drag is not a tap.
   const draggedAt = useRef(0);
-  const open = (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags') => {
+  const open = (page: 'production' | 'sales' | 'dues' | 'orders' | 'bags' | 'trials') => {
     if (Date.now() - draggedAt.current < 400) return;
     onOpen?.(page);
   };
@@ -174,6 +184,11 @@ export function TodayCarousel({ produced, sales, dues, periods, money, onOpen, t
           <View style={[styles.page, { width }]}>
             <TargetsPage t={targets} open={open} />
           </View>
+        ) : null}
+        {trials ? (
+          <Pressable onPress={() => open('trials')} style={[styles.page, { width }]} accessibilityRole="button" accessibilityLabel="Trials now">
+            <TrialsPage t={trials} />
+          </Pressable>
         ) : null}
         <View style={[styles.page, { width }]}>
           <Pressable onPress={() => open('production')} accessibilityRole="button" accessibilityLabel={tr('आज उत्पादन · Today produced')}>
@@ -310,6 +325,33 @@ function TargetsPage({ t, open }: { t: HomeTargets; open: (p: 'orders' | 'bags')
           </Pressable>
         </>
       ) : null}
+    </>
+  );
+}
+
+/** Trials: how many machines run a trial now, which ones, and what waits. */
+function TrialsPage({ t }: { t: HomeTrials }) {
+  const bi = useBi();
+  return (
+    <>
+      <Label style={styles.lbl}>{bi('ट्रायल · अभी चल रहे', 'Trials · running now')}</Label>
+      <View style={styles.row}>
+        <Text style={[type.bigNum, styles.green]}>{`${t.running.length}/${t.machines}`}</Text>
+        <View style={styles.flex}>
+          {t.running.length === 0 ? (
+            <Text style={[type.small, styles.muted]}>{bi('अभी कोई ट्रायल नहीं चल रहा', 'No trial running now')}</Text>
+          ) : (
+            t.running.slice(0, 2).map((r) => (
+              <Text key={r.id} style={[type.small, styles.muted]} numberOfLines={1}>{`${r.tag} ${r.name} · ${r.round} · ${r.machine}`}</Text>
+            ))
+          )}
+          {t.running.length > 2 ? <Text style={[type.small, styles.muted]}>{bi(`+${t.running.length - 2} और`, `+${t.running.length - 2} more`)}</Text> : null}
+        </View>
+      </View>
+      <View style={styles.rule} />
+      <Text style={[type.small, styles.muted]}>
+        {bi(`${t.booked} बुक · ${t.correction} मोल्ड सुधार में · ${t.unbilled} ट्रायल का बिल बाकी`, `${t.booked} booked · ${t.correction} moulds out for correction · ${t.unbilled} trials not billed`)}
+      </Text>
     </>
   );
 }

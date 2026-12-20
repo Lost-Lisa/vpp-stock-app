@@ -16,7 +16,7 @@ import { ScreenHeader } from '../components/ScreenHeader';
 import { Button, Card, Chip, EmptyNote, FadeIn } from '../components/ui';
 import { groupIN, timeLabel } from '../lib/format';
 import { useBi } from '../lib/lang';
-import { bagId, useBags } from '../store/bags';
+import { bagTagNo, useBags } from '../store/bags';
 import { batchOf, colourById, halfLabel, PRODUCTS, productById, REJECT_REASONS, visibleGroups } from '../store/catalog';
 import { isLow, movementsFor, stockOf, todayFlow } from '../store/selectors';
 import { useNow, useStore } from '../store/store';
@@ -79,7 +79,7 @@ function BagLine({ productId, qty }: { productId: ProductId; qty: number }) {
       <Icon name="barcode" size={18} color={colors.primary} />
       <View style={styles.flex}>
         <Text style={type.bodySemi} numberOfLines={1}>
-          {mine.length ? bi(`${mine.length} बैग: ${mine.map((b) => bagId(b.no)).join(' ')}`, `${mine.length} bag${mine.length === 1 ? '' : 's'}: ${mine.map((b) => bagId(b.no)).join(' ')}`) : bi('किसी बैग में नहीं', 'Not in any bag')}
+          {mine.length ? bi(`${mine.length} बैग: ${mine.map((b) => bagTagNo(b)).join(' ')}`, `${mine.length} bag${mine.length === 1 ? '' : 's'}: ${mine.map((b) => bagTagNo(b)).join(' ')}`) : bi('किसी बैग में नहीं', 'Not in any bag')}
         </Text>
         <Text style={type.small}>{bi(`बैग में ${groupIN(inBags)} · खुले ${groupIN(loose)} · ${empty} खाली बैग`, `${groupIN(inBags)} in bags · ${groupIN(loose)} loose · ${empty} empty bag${empty === 1 ? '' : 's'}`)}</Text>
       </View>

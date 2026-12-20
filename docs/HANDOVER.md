@@ -134,3 +134,62 @@ npx expo start --web --port 8082     # http://127.0.0.1:8082/?demo=1  (ALWAYS ?d
   - Sales by month, product group and salesperson (B2B/B2C split).
   - Vendor payments: payments are matched to the oldest bills first, and checked against `creditDays` (Billing & GST, default 30) for on time / late / overdue; plus the month-end dues trend overall and per customer.
 - Quick sale refuses products with no price.
+- **Bag tags** show the quality type's initial (`bagTagNo`: Premium bag 12 → P012) and the product's icon/photo. Barcodes stay plain numbers, and typing "P012" still finds bag 12.
+- **Expenses** can be paid by "someone else" (`paidBy: 'other'`, `paidByName`). These are recorded only and are not added to partner totals.
+- **Payments** can carry `paidOn`, `ref` (UTR), `bank`, `note`, plus a screenshot: a 720px JPEG at quality 0.5 in `paymentProofs/{paymentId}` (write-once, ≤400 KB, readable by sales viewers). The ledger shows the details and a "Proof" button.
+- **Product picker** (`components/ProductPicker.tsx`): group → type (quality batch, shown only if more than one) → colour, with stock. Used in quick sale, GST bill lines and production.
+- **OCR** (`lib/ocr.ts`): Tesseract.js 5 from jsDelivr is loaded on first use. The browser caches the script and the English data stays in IndexedDB. Images never leave the device. `parseSlip` pulls out amount (₹ often misread as %), UTR, date-time and bank. Used on customer payments, cash deposits and supplier payments.
+- **Cash:** cash payments record `receivedBy/receivedByName` (at-sale cash = the seller). `cashDeposits` records cash handed to the firm's bank, with an optional slip.
+- **Statement** (`/statement`, More): sales, payments received, cash deposits and supplier payments for a period (this month / last month / FY / all / dates). Shows cash held per person. Tapping a line opens its proof or bill. CSV download.
+- **Company** (`/company`, admin): name (meta/app + billing firmName), short name and logo (`settings/brand`, publicly readable, cached in localStorage), and the Trials on/off switch (`settings/modules`).
+- **Supplier payments** (`supplierPayments`, Raw material screen): balance per supplier = delivered − paid, with a payment form. Paid from the company or a named person. Proof can be attached later (`proofStatus` pending → attached is the only update allowed).
+- **Party material** (`partyMaterial`): a write-once register of material that belongs to a party (job work), kept apart from own stock (in / used / return / scrap, with challan no.). A trial with `materialBy: 'party'` isn't charged for material and books its kg as "used".
+- **Trials** (`/trials`, tab next to Home when on; permission `trials`, admin-only by default):
+  - `moulds` (tag TM001, barcode VPP-MLD-001, status, corrections count) and `trials` (T0/T1… per mould, machine, plan, actual hours, cost = hours × machine rate + material + setup + delivery + other).
+  - Machine board with the next free slot; `trialInvoices` (GST from Billing, CGST/SGST only, SAC 998898) with payments.
+  - Machines now have `tonnage` and `ratePerHour`.
+- The bottom bar (classic) is Home · Trials · Stock · Sales · More. Accounts and Reports are in More.
+- The old cement / fly-ash defaults in the purchase and use sheets were removed.
+- **Page views:**
+  - Raw material has view buttons along the top (Stock / Purchase history / Supplier dues / Vendor stock / Usage; `?view=` opens one).
+  - Sales (classic) has New sale / Open orders, plus buttons to the Order book and the Customer ledger.
+- **Customer ledger** (`/ledger`, `?c=` preselects): customer dropdown, search, recent customers as chips, month chips with opening and closing, running balance, tap for bill or proof, CSV.
+- **Home:**
+  - A trials slide on the carousel (running X / active machines, booked, out for correction, unbilled).
+  - A "Book order" quick tile opens `/orders?tab=book`. The Order check tab is renamed "Book order".
+- **More:** links are grouped (`MoreGroup`): Sales & money, Production & stock, Reports & activity, Firm setup.
+- **Cart flow:**
+  - Sales "New bill" is a 2-step cart. Step 1: pick a product + qty → Add to cart; bags are auto-picked per line and shown with their place (Edit opens qty/rate/bag choice). Step 2, Checkout: customer, GST, totals and payment (Paid in full / On credit, mode cash/UPI/bank + UTR); `createBill` takes `payMode`/`payRef`.
+  - Book order (orders.tsx) is the same: cart, then customer & date and Place order.
+- **Bag storage** (`store/storage.ts`):
+  - `settings/storage {areas}` holds the firm-named places; the built-in `BIN` area is "Dustbin / Recycle".
+  - Each bag has `area` / `areaAt`. A move writes a bag log entry plus a bagMoves line of kind `place`.
+  - Bags in the bin are never auto-picked (`suggestBags`).
+  - Bags page gets a "Storage & rooms" tab (filter by place, pick many and move, manage places), and the bag detail shows its place with a "Move to" option.
+  - Rules: settings/storage (stockWriter); bag `area` ≤ 24 chars.
+- **Products by batch type:**
+  - A batch picks its material, then that material's type (`Batch.materialType`: Virgin / Medium / Low), and the type names the batch. Colour is no longer part of the batch.
+  - Coloured products in a group with several batches, or with a type set, are named "<group> <batch> <colour>" ("Mug 1L Virgin Red"). The name is built in `setCatalog`; `lineName` / `productTitle` give the same.
+  - ProductPicker's first list is group × batch ("Mug 1L Virgin"), then colours.
+  - The Products page lists colours under each batch, with "Add a colour to <batch>" (the sheet takes `batchId`) and per-row Hide/Show and Remove.
+  - Remove sets `deleted` and asks twice. It is blocked while stock > 0. Old records keep the name via `productById`.
+- **Payment proof:**
+  - `components/ProofPicker` (Upload image / Camera) is used in the payment sheet, sale checkout, cash deposit and supplier pay.
+  - `pickProof` (lib/photo) compresses on web with a canvas in steps until the data URL is ≤ 300 KB; native uses the image picker.
+  - Proof is required for every non-cash customer payment (sheet + checkout; `createBill` `payProof` → `paymentProofs/{invoiceId}-p`) and for deposits.
+  - Supplier payments still allow "proof pending".
+- **Cash in hand** (`/cash`, `store/cash.ts`):
+  - Per person: cash payments received (`receivedBy`), minus deposits (`fromUid`), minus approved `cashUses`.
+  - A cash holder logs "spent cash on something" (pending, optional bill photo). Someone with perm `approve` approves or rejects it once.
+  - Rules: cashUses create is pending only; update is status only, once.
+- **Approvals:**
+  - New perm `approve` (it replaced the unpushed `cashApprove`) and a new role "Approver" (approve, seeMoney, orders, reports). Owner and Manager have it.
+  - Bottom tab **Approvals** (`app/approvals.tsx`, `store/approvals.ts`) is shown only to approvers, with a badge count. It has three queues:
+    - **Production:** movements with `approval: 'pending'`. Stock counts them at once. Turning one down sets `rejected`, takes stock and the day's produced total back out, and `rebuild` / today flow / Performance skip it. An approver's own entry is saved `approved`.
+    - **Order cancel requests:** non-approvers set `orders.cancelRequest`; the order stays open. An approver cancels (bags released) or picks "Keep order" (request cleared).
+    - **Cash spending** (cashUses).
+  - Nothing auto-expires: undecided items stay pending.
+  - Rules:
+    - movements: update only `approval` / `approvedBy` / `approvedAt`, by an approver, once.
+    - orders: `cancelled` needs approve.
+    - `stockWriter` includes approve, so an approver can release bags and fix stock.

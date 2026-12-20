@@ -41,6 +41,8 @@ export interface Order {
   status: OrderStatus;
   /** line indexes already booked as sales (Confirm as sale) */
   bookedLines?: number[];
+  /** someone without the approve permission asked to cancel; the order stays open until an approver decides */
+  cancelRequest?: { by: string; at: string; reason?: string } | null;
   at: string;
   byName: string;
 }
@@ -226,6 +228,7 @@ export function useOrderActions() {
     [stamp],
   );
 
+  /** approver only: the order is cancelled (its reserved bags are released by the caller) */
   const cancel = useCallback(
     async (o: Order) => {
       await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: { status: 'cancelled', statusAt: new Date().toISOString(), statusBy: member?.name ?? '', updatedAt: SERVER_TIME } }]);
@@ -233,6 +236,19 @@ export function useOrderActions() {
     },
     [member],
   );
+  /** anyone else: ask an approver to cancel */
+  const requestCancel = useCallback(
+    async (o: Order, reason?: string) => {
+      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: { cancelRequest: { by: member?.name ?? '', at: new Date().toISOString(), reason: reason?.trim().slice(0, 200) || null }, updatedAt: SERVER_TIME } }]);
+      bumpMaterials();
+    },
+    [member],
+  );
+  /** approver says no: the order carries on */
+  const keepOrder = useCallback(async (o: Order) => {
+    await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: { cancelRequest: null, updatedAt: SERVER_TIME } }]);
+    bumpMaterials();
+  }, []);
 
   /** Books every line as a pending sale (one sale per line), each together with the order's progress. */
   const confirm = useCallback(
@@ -268,7 +284,7 @@ export function useOrderActions() {
     [addSale, member],
   );
 
-  return { place, cancel, confirm };
+  return { place, cancel, requestCancel, keepOrder, confirm };
 }
 
 /** Human name of a product for lists (Hindi · English). */

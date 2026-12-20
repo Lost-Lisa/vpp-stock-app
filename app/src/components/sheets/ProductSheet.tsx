@@ -30,13 +30,13 @@ const UNITS = [
  * Admin: add a product or change one (names, colour, details, unit, low-stock level, rate, icon or
  * photo). `copyOf` starts a new colour of an existing product (same type, unit, rate, low level).
  */
-export function ProductSheet({ product, copyOf, onDone }: { product?: Product; copyOf?: Product; onDone: () => void }) {
+export function ProductSheet({ product, copyOf, batchId: startBatch, onDone }: { product?: Product; copyOf?: Product; batchId?: string; onDone: () => void }) {
   const { saveProduct, env } = useStore();
   const sheets = useSheets();
   const isNew = !product;
   const from = product ?? copyOf;
-  const baseHi = copyOf ? baseName(copyOf.nameHi, copyOf.colour) : '';
-  const baseEn = copyOf ? baseName(copyOf.nameEn, copyOf.colour) : '';
+  const baseHi = copyOf ? groupOf(copyOf).nameHi || baseName(copyOf.nameHi, copyOf.colour) : '';
+  const baseEn = copyOf ? groupOf(copyOf).nameEn || baseName(copyOf.nameEn, copyOf.colour) : '';
   const [nameHi, setNameHi] = useState(product?.nameHi ?? baseHi);
   const [nameEn, setNameEn] = useState(product?.nameEn ?? baseEn);
   const [colour, setColour] = useState<string | undefined>(product?.colour);
@@ -50,7 +50,7 @@ export function ProductSheet({ product, copyOf, onDone }: { product?: Product; c
   // group (Mug 1L …) and quality batch; '' = a new group named after this product
   const [groupId, setGroupId] = useState<string>(from ? groupOf(from).id : '');
   const group = PRODUCT_GROUPS.find((g) => g.id === groupId);
-  const [batchId, setBatchId] = useState<string>(from ? batchOf(from).id : '');
+  const [batchId, setBatchId] = useState<string>(startBatch ?? (from ? batchOf(from).id : ''));
   const batches = group?.batches ?? [];
   const batch = batches.find((b) => b.id === batchId) ?? (group ? standardOf(group) : undefined);
   const pickColour = (id: string) => {

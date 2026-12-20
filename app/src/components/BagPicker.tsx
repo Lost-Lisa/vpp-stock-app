@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { groupIN } from '../lib/format';
 import { useBi } from '../lib/lang';
-import { Bag, bagId, BagPick, isContainer, parseBagNo, suggestBags } from '../store/bags';
+import { Bag, bagId, bagTagNo, BagPick, isContainer, parseBagNo, suggestBags } from '../store/bags';
 import { ProductId } from '../store/types';
 import { colors, radius, type } from '../theme/tokens';
 import { TextField } from './Fields';
@@ -100,7 +100,7 @@ export function BagPicker({
       <View style={styles.picks}>
         {value.picks.map((p) => (
           <View key={p.bag.id} style={[styles.pick, p.bag.lockedFor && styles.pickLocked]}>
-            <Text style={styles.no}>{bagId(p.bag.no)}</Text>
+            <Text style={styles.no}>{bagTagNo(p.bag)}</Text>
             <Text style={type.small}>
               {p.whole
                 ? bi(`पूरा ${groupIN(p.take)}`, `whole ${groupIN(p.take)}`)

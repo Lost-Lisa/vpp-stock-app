@@ -1,4 +1,5 @@
 import React from 'react';
+import { useModules } from '../store/trials';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Avatar } from '../components/Avatar';
 import { DemoNote } from '../components/AuthScreen';
@@ -97,6 +98,7 @@ function Partners() {
 
 export default function MoreScreen() {
   const { member, info, isAdmin, logout, demo, can } = useAuth();
+  const trialsOn = !!useModules().modules?.trials;
   const router = useRouter();
   const seeSales = can('seeMoney') || can('sales') || can('payments');
   const { data, live, setLive, env } = useStore();
@@ -121,73 +123,36 @@ export default function MoreScreen() {
         <Button variant="secondary" hi="लॉग आउट" en="Log out" style={styles.gapLg} onPress={logout} />
       </Card>
 
-      <View style={styles.section}>
-        <SectionHeader hi="सूचियाँ" en="Lists" />
-        <Card flush style={styles.cardGap}>
-          {!VIVID && seeSales ? (
-            <>
-              {can('orders') ? (
-                <>
-                  <ListLink icon="target" title="ऑर्डर जाँच और उत्पादन लक्ष्य · Order check & targets" sub="स्टॉक, ETD, लागत, मुनाफ़ा, रोज़ का लक्ष्य · Stock, ETD, cost, profit, daily target" onPress={() => router.push('/orders')} />
-                  <Hairline inset />
-                </>
-              ) : null}
-              <ListLink icon="barcode" title="बैग और टैग · Bags & tags" sub="बैग में भरें, टैग छापें, स्कैन करें · Pack, print tags, scan" onPress={() => router.push('/bags')} />
-              <Hairline inset />
-              <ListLink icon="clipboard-text" title="बिल और GST · Billing & GST" sub="हमारा GSTIN, GST दर, बैंक, शर्तें · Our GSTIN, rate, bank, terms" onPress={() => router.push('/billing')} />
-              <Hairline inset />
-              <ListLink icon="factory" title="मशीनें · Machines" sub="उत्पादन किस मशीन पर · Which machine made the production" onPress={() => router.push('/machines')} />
-              <Hairline inset />
-              <ListLink icon="target" title="बिक्री का नक्शा · Sales map" sub="तुरंत बिक्री कहाँ हुई · Where quick sales happened" onPress={() => router.push('/salesmap')} />
-              <Hairline inset />
-            </>
-          ) : null}
-          {VIVID && seeSales ? (
-            <>
-              <ListLink icon="shopping-cart" title="बिक्री और ऑर्डर · Sales & orders" sub="नई बिक्री, डिलीवरी, ग्राहक खाता" onPress={() => router.navigate('/sales')} />
-              <Hairline inset />
-            </>
-          ) : null}
-          {VIVID && (can('seeMoney') || can('expenses') || can('settle')) ? (
-            <>
-              <ListLink icon="wallet" title="खर्च और साझेदार · Expenses & partners" sub="साझेदारों का देय, खर्च सूची" onPress={() => router.navigate('/accounts')} />
-              <Hairline inset />
-            </>
-          ) : null}
-          <ListLink icon="shipping-container" title="कच्चा माल · Raw material" sub="दाना (PP, HDPE), मास्टरबैच, पैकिंग · Granules, masterbatch, packing, suppliers" onPress={() => router.push('/materials')} />
-          <Hairline inset />
-          <ListLink icon="flask" title="कच्चा माल प्रति उत्पाद · Raw material per product" sub="प्रति पीस ग्राम, मास्टरबैच %, मज़दूर, ख़र्च · Grams per piece, masterbatch, labour, cost" onPress={() => router.push('/recipes')} />
-          <Hairline inset />
-          <ListLink icon="clock-counter-clockwise" title="हाल की गतिविधि · Recent activity" sub="तारीख से छाँटें · filter by date range" onPress={() => router.push('/activity')} />
-          <Hairline inset />
-          {can('reports') ? <ListLink icon="chart-line-up" title="रिपोर्ट और ग्राफ़ · Reports" sub="दैनिक, साप्ताहिक, मासिक, वार्षिक" onPress={() => router.push('/reports')} /> : null}
-          {seeSales ? (
-            <>
-              <Hairline inset />
-              <ListLink icon="users" title="ग्राहक · Customers" sub="नाम या नंबर से खोजें · search by name or number" onPress={() => router.push('/customers')} />
-            </>
-          ) : null}
-          <Hairline inset />
-          <ListLink icon="steering-wheel" title="ड्राइवर · Drivers" sub="नाम, मोबाइल, गाड़ी नंबर" onPress={() => router.push('/drivers')} />
-          {seeSales ? (
-            <>
-              <Hairline inset />
-              <ListLink icon="tag" title="रेट सूची · Price list" sub={can('setPrices') ? 'रेट बदलें · edit prices' : 'सिर्फ़ देखें · view only'} onPress={() => router.push('/prices')} />
-            </>
-          ) : null}
-          {isAdmin ? (
-            <>
-              <Hairline inset />
-              <ListLink icon="cloud-sun" title="मौसम की जगह · Weather place" sub="होम पर दिखने वाला मौसम · Town for the weather on Home" onPress={() => sheets.open({ kind: 'weather' })} />
-              <Hairline inset />
-              <ListLink icon="storefront" title="शोकेस पेज · Showcase page" sub="सबके लिए उत्पाद और टेस्ट रिपोर्ट · Public products and test reports" onPress={() => sheets.open({ kind: 'showcase' })} />
-              <Hairline inset />
-              <ListLink icon="cube" title="उत्पाद · Products" sub="नया उत्पाद, नाम, विवरण, आइकन, फ़ोटो · New product, name, details, icon, photo" onPress={() => router.push('/products')} />
-            </>
-          ) : null}
-        </Card>
-      </View>
-
+      <MoreGroup hi="बिक्री और पैसा" en="Sales & money" items={[
+            { show: VIVID && seeSales, node: <ListLink icon="shopping-cart" title="बिक्री और ऑर्डर · Sales & orders" sub="नई बिक्री, डिलीवरी, ग्राहक खाता" onPress={() => router.navigate('/sales')} /> },
+            { show: !VIVID && seeSales && can('orders'), node: <ListLink icon="target" title="ऑर्डर बुक करें और उत्पादन लक्ष्य · Book orders & targets" sub="स्टॉक, ETD, लागत, मुनाफ़ा, रोज़ का लक्ष्य · Stock, ETD, cost, profit, daily target" onPress={() => router.push('/orders')} /> },
+            { show: seeSales, node: <ListLink icon="users" title="ग्राहक · Customers" sub="नाम या नंबर से खोजें · search by name or number" onPress={() => router.push('/customers')} /> },
+            { show: seeSales, node: <ListLink icon="receipt" title="ग्राहक खाता · Customer ledger" sub="ग्राहक, महीना, बिक्री, भुगतान, रसीद · By customer and month" onPress={() => router.push('/ledger')} /> },
+            { show: !VIVID && seeSales, node: <ListLink icon="wallet" title="हाथ में नकद · Cash in hand" sub="किसके पास कितना नकद, जमा, ख़र्च की मंज़ूरी · Who holds cash, deposits, approvals" onPress={() => router.push('/cash')} /> },
+            { show: !VIVID && seeSales && (can('payments') || can('seeMoney')), node: <ListLink icon="currency-inr" title="स्टेटमेंट · Bank & cash statement" sub="बिक्री, भुगतान, नकद जमा, रसीदें · Sales, payments, deposits, proofs" onPress={() => router.push('/statement')} /> },
+            { show: can('seeMoney') || can('expenses') || can('settle'), node: <ListLink icon="wallet" title="खर्च और साझेदार · Expenses & partners" sub="साझेदारों का देय, खर्च सूची" onPress={() => router.navigate('/accounts')} /> },
+            { show: !VIVID && seeSales, node: <ListLink icon="clipboard-text" title="बिल और GST · Billing & GST" sub="हमारा GSTIN, GST दर, बैंक, शर्तें · Our GSTIN, rate, bank, terms" onPress={() => router.push('/billing')} /> },
+            { show: seeSales, node: <ListLink icon="tag" title="रेट सूची · Price list" sub={can('setPrices') ? 'रेट बदलें · edit prices' : 'सिर्फ़ देखें · view only'} onPress={() => router.push('/prices')} /> },
+            { show: !VIVID && seeSales, node: <ListLink icon="target" title="बिक्री का नक्शा · Sales map" sub="तुरंत बिक्री कहाँ हुई · Where quick sales happened" onPress={() => router.push('/salesmap')} /> },
+          ]} />
+      <MoreGroup hi="उत्पादन और माल" en="Production & stock" items={[
+            { show: !VIVID && seeSales, node: <ListLink icon="barcode" title="बैग और टैग · Bags & tags" sub="बैग में भरें, टैग छापें, स्कैन करें · Pack, print tags, scan" onPress={() => router.push('/bags')} /> },
+            { show: true, node: <ListLink icon="shipping-container" title="कच्चा माल · Raw material" sub="दाना (PP, HDPE), मास्टरबैच, पैकिंग · Granules, masterbatch, packing, suppliers" onPress={() => router.push('/materials')} /> },
+            { show: true, node: <ListLink icon="flask" title="कच्चा माल प्रति उत्पाद · Raw material per product" sub="प्रति पीस ग्राम, मास्टरबैच %, मज़दूर, ख़र्च · Grams per piece, masterbatch, labour, cost" onPress={() => router.push('/recipes')} /> },
+            { show: !VIVID && seeSales && trialsOn && can('trials'), node: <ListLink icon="factory" title="मोल्ड ट्रायल · Mould trials" sub="मशीन बुकिंग, मोल्ड, सुधार, बिल · Booking, moulds, corrections, invoices" onPress={() => router.push('/trials')} /> },
+            { show: !VIVID && seeSales, node: <ListLink icon="factory" title="मशीनें · Machines" sub="उत्पादन किस मशीन पर · Which machine made the production" onPress={() => router.push('/machines')} /> },
+            { show: isAdmin, node: <ListLink icon="cube" title="उत्पाद · Products" sub="नया उत्पाद, नाम, विवरण, आइकन, फ़ोटो · New product, name, details, icon, photo" onPress={() => router.push('/products')} /> },
+          ]} />
+      <MoreGroup hi="रिपोर्ट" en="Reports & activity" items={[
+            { show: can('reports'), node: <ListLink icon="chart-line-up" title="रिपोर्ट और ग्राफ़ · Reports" sub="दैनिक, साप्ताहिक, मासिक, वार्षिक" onPress={() => router.push('/reports')} /> },
+            { show: true, node: <ListLink icon="clock-counter-clockwise" title="हाल की गतिविधि · Recent activity" sub="तारीख से छाँटें · filter by date range" onPress={() => router.push('/activity')} /> },
+          ]} />
+      <MoreGroup hi="फ़र्म सेटिंग" en="Firm setup" items={[
+            { show: !VIVID && seeSales && isAdmin, node: <ListLink icon="house" title="कंपनी · Company name & logo" sub="नाम, छोटा नाम, लोगो · Name, short name, logo" onPress={() => router.push('/company')} /> },
+            { show: true, node: <ListLink icon="steering-wheel" title="ड्राइवर · Drivers" sub="नाम, मोबाइल, गाड़ी नंबर" onPress={() => router.push('/drivers')} /> },
+            { show: isAdmin, node: <ListLink icon="cloud-sun" title="मौसम की जगह · Weather place" sub="होम पर दिखने वाला मौसम · Town for the weather on Home" onPress={() => sheets.open({ kind: 'weather' })} /> },
+            { show: isAdmin, node: <ListLink icon="storefront" title="शोकेस पेज · Showcase page" sub="सबके लिए उत्पाद और टेस्ट रिपोर्ट · Public products and test reports" onPress={() => sheets.open({ kind: 'showcase' })} /> },
+          ]} />
       <View style={styles.section}>
         <SectionHeader hi="डेटा बचत" en="Data saver" />
         <Card style={styles.cardGap}>
@@ -270,6 +235,25 @@ export default function MoreScreen() {
         {`App ${APP_VERSION} · DB v${data.meta?.schemaVersion ?? APP_SCHEMA} · ${demo ? 'Demo' : 'Firebase'}`}
       </Label>
     </Screen>
+  );
+}
+
+/** A titled card of links; hidden links are skipped and the dividers follow the visible ones. */
+function MoreGroup({ hi, en, items }: { hi: string; en: string; items: { show: boolean; node: React.ReactElement }[] }) {
+  const shown = items.filter((x) => x.show);
+  if (!shown.length) return null;
+  return (
+    <View style={styles.section}>
+      <SectionHeader hi={hi} en={en} />
+      <Card flush style={styles.cardGap}>
+        {shown.map((x, i) => (
+          <React.Fragment key={i}>
+            {i > 0 ? <Hairline inset /> : null}
+            {x.node}
+          </React.Fragment>
+        ))}
+      </Card>
+    </View>
   );
 }
 

@@ -21,6 +21,7 @@ import { backend, SERVER_TIME } from '../lib/backend';
 import { AppError, Op } from '../lib/backend/types';
 import { newId } from '../lib/format';
 import { useAuth } from './auth';
+import { batchOf } from './catalog';
 import { bumpMaterials, useBump } from './materials';
 import { useStore } from './store';
 import { ProductId, RejectReason, Vehicle } from './types';
@@ -40,7 +41,8 @@ export type BagLogKind =
   | 'lock'
   | 'unlock'
   | 'into'
-  | 'container';
+  | 'container'
+  | 'place';
 
 export interface BagLog {
   at: string;
@@ -68,6 +70,9 @@ export interface Bag {
   lockedFor?: Lock | null;
   /** number of the container this bag sits in */
   inside?: number | null;
+  /** storage area id (settings/storage), 'bin' = dustbin / recycle */
+  area?: string | null;
+  areaAt?: string;
   customer?: string;
   saleId?: string;
   log?: BagLog[];
@@ -89,6 +94,11 @@ export interface BagMove {
 }
 
 export const bagId = (no: number) => String(no).padStart(3, '0');
+/** Printed / shown bag number with the quality type's initial, e.g. Premium bag 12 → P012. Barcodes keep the plain number. */
+export const bagTagNo = (b: { no: number; productId?: ProductId | null }) => {
+  const q = b.productId ? (batchOf(b.productId).name || '').trim().charAt(0).toUpperCase() : '';
+  return `${/[A-Z]/.test(q) ? q : ''}${bagId(b.no)}`;
+};
 export const bagLabel = (no: number) => `BAG ${bagId(no)}`;
 /** What a scanner or a person types: "007", "BAG 007", "VPP-BAG-007", "7" → 7. */
 export const parseBagNo = (s: string) => {
@@ -227,7 +237,7 @@ export interface BagPick {
  */
 export function suggestBags(bags: Bag[], productId: ProductId, qty: number, opts: { owner?: { kind: string; id: string }; loose?: number; exclude?: string[] } = {}) {
   const pool = bags
-    .filter((b) => b.status === 'filled' && !isContainer(b) && b.productId === productId && !opts.exclude?.includes(b.id) && (!b.lockedFor || sameOwner(b.lockedFor, opts.owner)))
+    .filter((b) => b.status === 'filled' && !isContainer(b) && b.area !== 'bin' && b.productId === productId && !opts.exclude?.includes(b.id) && (!b.lockedFor || sameOwner(b.lockedFor, opts.owner)))
     .sort((a, b) => Number(sameOwner(b.lockedFor, opts.owner)) - Number(sameOwner(a.lockedFor, opts.owner)) || b.qty - a.qty || a.no - b.no);
   const picks: BagPick[] = [];
   let left = qty;
