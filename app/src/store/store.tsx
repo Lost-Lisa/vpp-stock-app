@@ -295,7 +295,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }, () => {}));
       // Only the 10 biggest dues, never the whole customer list.
       offs.push(backend.watch('customers', [{ field: 'due', op: '>', value: 0 }], (docs) => put('customers', asList<Customer>(docs)), onErr('customers'), { orderBy: 'due', desc: true, limit: 10 }));
-      offs.push(backend.watch('sales', recent, (docs) => put('sales', asList<Sale>(docs)), onErr('sales')));
+      offs.push(backend.watch('sales', recent, (docs) => put('sales', asList<Sale>(docs).filter((x) => x.approval !== 'rejected')), onErr('sales')));
       offs.push(backend.watch('deliveries', recent, (docs) => put('deliveries', asList<Delivery>(docs)), () => {}));
       offs.push(backend.watch('payments', recent, (docs) => put('payments', asList<Payment>(docs)), onErr('payments')));
     }
@@ -398,7 +398,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         drivers: asList<Driver>(drivers),
         customers: seeSales ? asList<Customer>(debtors) : [],
         movements: merge(base.movements, fetched[0], windowStart),
-        sales: merge(base.sales, fetched[1], windowStart),
+        // a turned-down bill is void: it is kept for the record but left out of sales, totals and lists
+        sales: merge<Sale>(base.sales, fetched[1], windowStart).filter((x) => x.approval !== 'rejected'),
         deliveries: merge(base.deliveries, fetched[2], windowStart),
         payments: merge(base.payments, fetched[3], windowStart),
         expenses: merge(base.expenses, fetched[4], monthStart),
@@ -735,7 +736,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const w: Where[] = [{ field: 'customerId', op: '==', value: cid }];
       const [sales, payments] = await Promise.all([backend.query('sales', w), backend.query('payments', w)]);
       const keep = <T extends { at: string }>(l: T[]) => l.filter((x) => x.at >= startISO);
-      return { sales: keep(asList<Sale>(sales)), payments: keep(asList<Payment>(payments)) };
+      return { sales: keep(asList<Sale>(sales)).filter((x) => x.approval !== 'rejected'), payments: keep(asList<Payment>(payments)) };
     },
     [startISO],
   );

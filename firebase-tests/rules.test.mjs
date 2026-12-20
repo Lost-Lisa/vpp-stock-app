@@ -238,6 +238,9 @@ await check('approver cannot change the quantity', assertFails(updateDoc(doc(app
 await check('seller cannot place an approved order', assertFails(setDoc(doc(seller, 'orders/oc0'), { ...stamp('seller'), ...order })));
 await check('seller places an order (waits for approval)', assertSucceeds(setDoc(doc(seller, 'orders/oc1'), { ...stamp('seller'), ...order, approval: 'pending' })));
 await check('seller cannot approve the order', assertFails(updateDoc(doc(seller, 'orders/oc1'), { approval: 'approved' })));
+await check('seller cannot set the approved version', assertFails(updateDoc(doc(seller, 'orders/oc1'), { approvedSnap: { lines: [] } })));
+await check('approver approves the order and keeps its version', assertSucceeds(updateDoc(doc(appr, 'orders/oc1'), { approval: 'approved', approvedBy: 'Appr', approvedAt: 'x', approvedSnap: { customer: 'x' } })));
+await check('seller edit goes back for approval', assertSucceeds(updateDoc(doc(seller, 'orders/oc1'), { deliveryFee: 10, approval: 'pending' })));
 await check('waiting order cannot be confirmed', assertFails(updateDoc(doc(seller, 'orders/oc1'), { status: 'confirmed', statusAt: 'x', statusBy: 'S' })));
 await check('seller bill waits and sends nothing', assertFails(setDoc(doc(seller, 'sales/ps1'), { ...stamp('seller'), customerId: 'c1', customer: 'Sharma', productId: 'mug-1l-red', qty: 10, rate: 5, total: 50, received: 0, status: 'partial', deliveredQty: 5, approval: 'pending' })));
 await check('seller bill under approval', assertSucceeds(setDoc(doc(seller, 'sales/ps2'), { ...stamp('seller'), customerId: 'c1', customer: 'Sharma', productId: 'mug-1l-red', qty: 10, rate: 5, total: 50, received: 0, status: 'pending', deliveredQty: 0, approval: 'pending' })));

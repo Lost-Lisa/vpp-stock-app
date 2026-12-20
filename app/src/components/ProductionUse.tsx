@@ -12,11 +12,11 @@ import { colors, radius, type } from '../theme/tokens';
 import { ChoiceRow, TextField } from './Fields';
 import { Text } from './Text';
 import { Toggle } from './Toggle';
+import { useSeePrices } from '../store/money';
 
 export function ProductionUse({ productId, qty, onPlan }: { productId: string; qty: number; onPlan: (p: UsePlan | null) => void }) {
   const bi = useBi();
-  const { can } = useAuth();
-  const seeCost = can('materials') || can('seeMoney');
+  const seeCost = useSeePrices();
   const all = useRecipes();
   const recipes = recipesFor(all, productId);
   const { materials, stock } = useMaterials();

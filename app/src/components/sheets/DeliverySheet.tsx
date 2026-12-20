@@ -3,10 +3,10 @@ import { StyleSheet, View } from 'react-native';
 import { groupIN, parseAmount } from '../../lib/format';
 import { useBi } from '../../lib/lang';
 import { useSubmit } from '../../lib/useSubmit';
-import { baggedBy, useBagActions, useBags } from '../../store/bags';
+import { baggedBy, isContainer, splitIntoBags, useBagActions, useBags } from '../../store/bags';
 import { deliveryBagOps } from '../../store/billing';
 import { BagChoice, BagPicker } from '../BagPicker';
-import { productById, VEHICLES } from '../../store/catalog';
+import { groupOf, productById, VEHICLES } from '../../store/catalog';
 import { stockOf } from '../../store/selectors';
 import { deliveredOf, useStore } from '../../store/store';
 import { Vehicle } from '../../store/types';
@@ -27,7 +27,8 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   const submit = useSubmit();
   const bi = useBi();
   const { bags } = useBags();
-  const { actor } = useBagActions();
+  const { actor, pack } = useBagActions();
+  const [size, setSize] = useState('');
   const [choice, setChoice] = useState<BagChoice>({ picks: [], loose: 0 });
   if (!sale) return <Text style={type.body}>ऑर्डर नहीं मिला · Order not found</Text>;
   if (sale.approval === 'pending' || sale.approval === 'rejected')
@@ -38,14 +39,37 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   // bills made before GST billing have no type: treat them like B2C (loose allowed)
   const b2b = sale.type === 'b2b';
   const out = choice.picks.reduce((s, x) => s + x.take, 0) + choice.loose;
+  // goods made but never put in bags: pack them here first (B2B leaves only in bags)
+  const loosePcs = bags ? Math.max(0, stockOf(data, sale.productId) - (baggedBy(bags)[sale.productId] ?? 0)) : 0;
+  const inBags = (bags ?? [])
+    .filter((b) => b.status === 'filled' && !isContainer(b) && b.area !== 'bin' && b.productId === sale.productId && (!b.lockedFor || (b.lockedFor.kind === 'sale' && b.lockedFor.id === sale.id)))
+    .reduce((s, b) => s + b.qty, 0);
+  const toPack = Math.min(loosePcs, Math.max(0, n - inBags));
+  const sizeN = Math.round(parseAmount(size || String(groupOf(sale.productId).bagSize ?? ''))) || toPack;
+  const split = splitIntoBags(toPack, sizeN);
 
   return (
     <>
       <Text style={type.bodySemi}>{`${sale.customer} · ${p.nameHi}`}</Text>
       <Text style={type.small}>{`ऑर्डर ${groupIN(sale.qty)} · भेजा ${groupIN(deliveredOf(sale))} · बाकी ${groupIN(left)} · स्टॉक ${groupIN(stockOf(data, sale.productId))}`}</Text>
       <TextField label={`इस बार · This load (${p.unit})`} value={qty} onChangeText={setQty} numeric />
+      {bags && n > 0 && toPack > 0 ? (
+        <View style={styles.packBox}>
+          <Text style={type.bodySemi}>{bi(`बैग में सिर्फ़ ${groupIN(inBags)} पीस, ${groupIN(loosePcs)} खुले पड़े हैं · पहले खुला माल बैग में भरें`, `Only ${groupIN(inBags)} pcs are in bags, ${groupIN(loosePcs)} are loose · pack the loose pieces first`)}</Text>
+          <TextField label={bi('एक बैग में पीस', 'Pieces per bag')} value={size || String(groupOf(sale.productId).bagSize ?? '')} onChangeText={setSize} numeric />
+          <Text style={type.small}>{bi(`${split.length} बैग: ${split.join(' + ')}`, `${split.length} bag(s): ${split.join(' + ')}`)}</Text>
+          <Button
+            variant="secondary"
+            hi={`${groupIN(toPack)} पीस बैग में भरें`}
+            en={`Pack ${groupIN(toPack)} pcs into bags`}
+            disabled={submit.busy || !split.length}
+            onPress={() => void submit.run(async () => { await pack(sale.productId, split, bags, loosePcs, { kind: 'sale', id: sale.id, customer: sale.customer }); })}
+          />
+        </View>
+      ) : null}
       {bags && n > 0 ? (
         <BagPicker
+          key={`${bags.length}-${inBags}`}
           bags={bags}
           productId={sale.productId}
           qty={n}
@@ -103,4 +127,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 12, alignItems: 'flex-end' },
   flex: { flex: 1 },
   trips: { width: 110 },
+  packBox: { gap: 6, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.warning, marginVertical: 8 },
 });

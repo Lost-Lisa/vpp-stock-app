@@ -13,12 +13,14 @@ import { colors, radius, type } from '../../theme/tokens';
 import { TextField } from '../Fields';
 import { Text } from '../Text';
 import { Button, ErrorNote } from '../ui';
+import { useSeePrices } from '../../store/money';
 
 export function ProdUseSheet({ use: p, onDone }: { use: ProdUse; onDone: () => void }) {
   const bi = useBi();
-  const { isAdmin, member, can } = useAuth();
+  const { isAdmin, member } = useAuth();
   const { materials } = useMaterials();
-  const current = useMaterialRates(can('materials') || can('seeMoney'));
+  const seeCost = useSeePrices();
+  const current = useMaterialRates(seeCost);
   const stamp = useStamp();
   const submit = useSubmit();
   const [vals, setVals] = useState<Record<string, string>>(() => Object.fromEntries(p.lines.map((l) => [`${l.materialId}|${l.size ?? ''}`, String(l.qty)])));
@@ -41,7 +43,7 @@ export function ProdUseSheet({ use: p, onDone }: { use: ProdUse; onDone: () => v
         <Text style={type.bodyBold}>{`${p.productName} · ${qtyText(p.qty)}`}</Text>
         <Text style={type.small}>{[p.recipeName, p.at.slice(0, 10), p.byName].filter(Boolean).join(' · ')}</Text>
         {p.labour ? <Text style={type.small}>{bi(`मज़दूर ${p.labour}`, `Labour ${p.labour}`)}</Text> : null}
-        {can('materials') || can('seeMoney') ? <Text style={type.small}>{bi(`ख़र्च ${rupee(cost.total)} · ${rupee2(cost.total / Math.max(1, p.qty))} प्रति पीस`, `Cost ${rupee(cost.total)} · ${rupee2(cost.total / Math.max(1, p.qty))} per piece`)}</Text> : null}
+        {seeCost ? <Text style={type.small}>{bi(`ख़र्च ${rupee(cost.total)} · ${rupee2(cost.total / Math.max(1, p.qty))} प्रति पीस`, `Cost ${rupee(cost.total)} · ${rupee2(cost.total / Math.max(1, p.qty))} per piece`)}</Text> : null}
         {p.reversed ? <Text style={[type.small, styles.warn]}>{bi('पूरा माल स्टॉक में वापस किया गया', 'All material was given back to stock')}</Text> : null}
       </View>
 

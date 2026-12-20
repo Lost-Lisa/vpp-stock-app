@@ -312,7 +312,10 @@ export const GROUPS: { id: GroupId; hi: string; en: string; perms: Perms }[] = [
   { id: 'owner', hi: 'मालिक', en: 'Owner', perms: ALL },
   { id: 'manager', hi: 'मैनेजर', en: 'Manager', perms: MANAGER },
   { id: 'approver', hi: 'मंज़ूरी देने वाला (सब)', en: 'Approver (all)', perms: { approve: true, sales: true, seeMoney: true, orders: true, materials: true, trials: true, reports: true } },
-  { id: 'approverProd', hi: 'उत्पादन व माल मंज़ूरी', en: 'Production approver', perms: { apProduction: true, apStock: true, apTrials: true, materials: true, trials: true, reports: true } },
+  // production side: quantities only, never prices (no seeMoney / sales)
+  { id: 'approverProd', hi: 'प्रोडक्शन मैनेजर (मंज़ूरी)', en: 'Production manager', perms: { apProduction: true, apTrials: true, production: true, stockAdd: true, bags: true, trials: true, reports: true, enterForOthers: true } },
+  // money side: payments, expenses, cash, raw material purchases and supplier payments
+  { id: 'finance', hi: 'हिसाब / फ़ाइनेंस', en: 'Finance / accounts', perms: { payments: true, expenses: true, seeMoney: true, settle: true, materials: true, apAmount: true, apStock: true, reports: true } },
   { id: 'approverSales', hi: 'बिक्री व रकम मंज़ूरी', en: 'Sales approver', perms: { apSales: true, apOrders: true, apAmount: true, sales: true, seeMoney: true, orders: true, reports: true } },
   { id: 'sales', hi: 'बिक्री', en: 'Sales', perms: { sales: true, payments: true, seeMoney: true, orders: true, bags: true, billing: true, deliver: true, reports: true } },
   { id: 'worker', hi: 'मज़दूर', en: 'Worker', perms: { production: true, bags: true } },

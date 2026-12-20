@@ -19,6 +19,8 @@ import { useAuth } from '../store/auth';
 import { Bag, bagId, baggedBy, isContainer, lockedBy, useBagActions, useBags } from '../store/bags';
 import { colourById, groupOf, productById, productGroupById, visibleGroups, productTitle } from '../store/catalog';
 import { useMaterialRates, useMaterials, qtyText, UNIT_TEXT } from '../store/materials';
+import { useSeePrices } from '../store/money';
+import { OrderDiff } from '../components/OrderDiff';
 import { materialLabel, materialNeed, Order, OrderLine, orderTotal, pieceCost, useCapacity, useOpenOrders, useOpenSales, useOrderActions, useWorkWeek } from '../store/orders';
 import { addWorkDays, Commitment, dayStr, health, Health, LinePlan, parseDay, plan, Plan } from '../store/planner';
 import { useRecipes } from '../store/recipes';
@@ -49,7 +51,7 @@ const dayLabel = (s: string | undefined, bi: (h: string, e: string) => string) =
 function usePlanning() {
   const { can } = useAuth();
   const seeSales = can('sales') || can('seeMoney') || can('payments');
-  const money = can('seeMoney') || can('materials');
+  const money = useSeePrices();
   const orders = useOpenOrders(seeSales);
   const sales = useOpenSales(seeSales);
   const capacity = useCapacity();
@@ -619,7 +621,12 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
                 <Button variant="secondary" hi="ऑर्डर PDF" en="Order PDF" onPress={() => router.push({ pathname: '/invoice', params: { order: o.id } })} style={styles.flex} />
               </View>
               {o.approval === 'pending' ? (
-                <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>{bi('⏳ मंज़ूरी बाकी · बिल / डिलीवरी मंज़ूरी के बाद', '⏳ Under approval · bill and delivery after approval')}</Text>
+                <>
+                  <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>
+                    {o.approvedSnap ? bi('⏳ बदलाव मंज़ूरी के लिए · मंज़ूरी तक पुराना ऑर्डर ही सही', '⏳ Changes under approval · the approved order stays until then') : bi('⏳ मंज़ूरी बाकी · बिल / डिलीवरी मंज़ूरी के बाद', '⏳ Under approval · bill and delivery after approval')}
+                  </Text>
+                  {o.approvedSnap ? <OrderDiff o={o} /> : null}
+                </>
               ) : null}
               {o.cancelRequest ? (
                 <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>

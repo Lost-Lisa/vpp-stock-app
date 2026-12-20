@@ -342,7 +342,7 @@ export function useBagActions() {
    * Returns the bag numbers used.
    */
   const pack = useCallback(
-    async (productId: ProductId, sizes: number[], bags: Bag[], loose: number) => {
+    async (productId: ProductId, sizes: number[], bags: Bag[], loose: number, lock?: { kind: string; id: string; customer: string }) => {
       const total = sizes.reduce((s, x) => s + x, 0);
       if (!sizes.length || sizes.some((x) => !Number.isInteger(x) || x <= 0)) throw new AppError('qty', 'मात्रा लिखें · Enter the pieces per bag');
       if (total > loose) throw new AppError('qty', `खुले में सिर्फ़ ${loose} पीस · Only ${loose} loose pieces to pack`);
@@ -355,10 +355,10 @@ export function useBagActions() {
         const e = empties[i];
         if (e) {
           used.push(e.no);
-          ops.push(...bagChange(a, e, { productId, qty, status: 'filled', customer: null, saleId: null, lockedFor: null, inside: null }, { kind: 'pack', qty, productId }));
+          ops.push(...bagChange(a, e, { productId, qty, status: 'filled', customer: null, saleId: null, lockedFor: lock ?? null, inside: null }, { kind: 'pack', qty, productId, customer: lock?.customer }));
         } else freshQty.push(qty);
       });
-      const nums = await withNumbers(bags, freshQty.length, (n) => [...ops, ...n.flatMap((no, i) => fresh(a, no, { kind: 'bag', productId, qty: freshQty[i], status: 'filled' }, { kind: 'pack', qty: freshQty[i], productId }))]);
+      const nums = await withNumbers(bags, freshQty.length, (n) => [...ops, ...n.flatMap((no, i) => fresh(a, no, { kind: 'bag', productId, qty: freshQty[i], status: 'filled', ...(lock ? { lockedFor: lock } : {}) }, { kind: 'pack', qty: freshQty[i], productId, customer: lock?.customer }))]);
       return [...used, ...nums];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

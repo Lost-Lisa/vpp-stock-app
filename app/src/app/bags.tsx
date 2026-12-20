@@ -27,7 +27,7 @@ import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
 import { Bag, bagCode, baggedBy, bagId, bagTagNo, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
 import { colourById, groupOf, productById, visibleGroups } from '../store/catalog';
-import { useOpenSales } from '../store/orders';
+import { useOpenOrders, useOpenSales } from '../store/orders';
 import { stockOf } from '../store/selectors';
 import { deliveredOf, useStore } from '../store/store';
 import { ProductId, RejectReason, Vehicle } from '../store/types';
@@ -66,7 +66,7 @@ export default function BagsScreen() {
         <View style={[styles.wrap, styles.gap]}>
           <Chip tone={tab === 'bags' ? 'ok' : 'neutral'} selected={tab === 'bags'} label={bi('बैग', 'Bags')} onPress={() => setTab('bags')} />
           <Chip tone={tab === 'rooms' ? 'ok' : 'neutral'} selected={tab === 'rooms'} label={bi('जगह / कमरे', 'Storage & rooms')} onPress={() => setTab('rooms')} />
-          <Chip tone={tab === 'reserved' ? 'ok' : 'neutral'} selected={tab === 'reserved'} label={bi(`ग्राहक के लिए रखे (${reserved.filter((b) => !isContainer(b)).length})`, `Reserved (${reserved.filter((b) => !isContainer(b)).length})`)} onPress={() => setTab('reserved')} />
+          <Chip tone={tab === 'reserved' ? 'ok' : 'neutral'} selected={tab === 'reserved'} label={bi(`🔒 डिलीवरी बाकी (${reserved.filter((b) => !isContainer(b)).length})`, `🔒 Pending delivery (${reserved.filter((b) => !isContainer(b)).length})`)} onPress={() => setTab('reserved')} />
           <Chip tone={tab === 'history' ? 'ok' : 'neutral'} selected={tab === 'history'} label={bi('टैग इतिहास', 'Tag history')} onPress={() => setTab('history')} />
         </View>
       ) : null}
@@ -427,6 +427,16 @@ function PlaceRow({ bag, write }: { bag: Bag; write: boolean }) {
 /** Bags reserved per customer (order or sale), with their container. */
 function Reserved({ bags, onOpen, onPrint }: { bags: Bag[]; onOpen: (no: number) => void; onPrint: (nos: number[]) => void }) {
   const bi = useBi();
+  const { can } = useAuth();
+  const seeSales = can('sales') || can('seeMoney') || can('payments') || can('deliver');
+  // packed bags stay locked to the customer until delivered; show whether the order / bill is still under approval
+  const sales = useOpenSales(seeSales);
+  const orders = useOpenOrders(seeSales);
+  const stateOf = (lock: { kind: string; id: string }) => {
+    const ap = lock.kind === 'sale' ? sales?.find((x) => x.id === lock.id)?.approval : orders?.find((x) => x.id === lock.id)?.approval;
+    if (ap === 'pending') return bi('⏳ मंज़ूरी बाकी · बैग लॉक, अभी नहीं भेज सकते', '⏳ Under approval · bags locked, cannot leave yet');
+    return lock.kind === 'sale' ? bi('🚚 मंज़ूर · भेजने को तैयार', '🚚 Approved · ready to deliver') : bi('ऑर्डर मंज़ूर · बिल बनना बाकी', 'Order approved · bill not made yet');
+  };
   const owners = new Map<string, Bag[]>();
   for (const b of bags) if (b.status === 'filled' && b.lockedFor) owners.set(ownerKey(b.lockedFor), [...(owners.get(ownerKey(b.lockedFor)) ?? []), b]);
   if (!owners.size)
@@ -449,7 +459,8 @@ function Reserved({ bags, onOpen, onPrint }: { bags: Bag[]; onOpen: (no: number)
             <View style={styles.headRow}>
               <Icon name="tote" size={22} color={colors.primary} />
               <View style={styles.flex}>
-                <Text style={type.h2}>{lock.customer}</Text>
+                <Text style={type.h2}>{`🔒 ${lock.customer}`}</Text>
+                <Text style={[type.bodySemi, { color: colors.warning }]}>{stateOf(lock)}</Text>
                 <Text style={type.small}>{lock.kind === 'order' ? bi('खुला ऑर्डर · बिक्री नहीं हुई', 'Open order · not sold yet') : bi('बिक्री बुक · डिलीवरी बाकी', 'Sale booked · waiting for delivery')}</Text>
               </View>
               {box ? <Chip tone="ok" label={bi(`कंटेनर ${bagId(box.no)}`, `Container ${bagId(box.no)}`)} onPress={() => onOpen(box.no)} /> : null}

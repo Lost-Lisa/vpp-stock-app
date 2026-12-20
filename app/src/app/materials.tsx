@@ -19,6 +19,7 @@ import { useAuth } from '../store/auth';
 import { groupOfMaterial, MAT_GROUPS, Material, Purchase, qtyText, stockKey, todayISO, typesOf, UNIT_TEXT, useMaterialMoves, useMaterials, usePurchases, useVariantRates, VariantRates } from '../store/materials';
 import { PhIconName } from '../theme/phIcons';
 import { colors, type } from '../theme/tokens';
+import { useSeePrices } from '../store/money';
 
 type MatView = 'stock' | 'purchases' | 'dues' | 'vendor' | 'use';
 const VIEWS: { id: MatView; hi: string; en: string; show: (buys: boolean, party: boolean) => boolean }[] = [
@@ -36,7 +37,8 @@ export default function MaterialsScreen() {
   const [view, setView] = useState<MatView>(VIEWS.some((v) => v.id === params.view) ? (params.view as MatView) : 'stock');
   const sheets = useSheets();
   const write = can('materials');
-  const seeBuys = can('materials') || can('seeMoney');
+  // purchases carry rates and totals: only people who see prices (finance, manager, admin)
+  const seeBuys = useSeePrices() && (can('materials') || can('seeMoney'));
   const { materials, stock } = useMaterials();
   const { recent, open, error } = usePurchases(seeBuys);
   const moves = useMaterialMoves();

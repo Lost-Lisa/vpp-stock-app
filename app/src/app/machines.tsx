@@ -12,8 +12,10 @@ import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
 import { useMachines } from '../store/machines';
 import { type } from '../theme/tokens';
+import { useSeePrices } from '../store/money';
 
 export default function MachinesScreen() {
+  const money = useSeePrices();
   const bi = useBi();
   const { isAdmin } = useAuth();
   const { machines, save } = useMachines();
@@ -44,7 +46,7 @@ export default function MachinesScreen() {
                     </View>
                   </>
                 ) : (
-                  <Text style={type.bodySemi}>{`${m.name}${m.tonnage ? ` · ${m.tonnage} T` : ''}${m.ratePerHour ? ` · ₹${m.ratePerHour}/h` : ''}`}</Text>
+                  <Text style={type.bodySemi}>{`${m.name}${m.tonnage ? ` · ${m.tonnage} T` : ''}${m.ratePerHour && money ? ` · ₹${m.ratePerHour}/h` : ''}`}</Text>
                 )}
               </View>
               {isAdmin ? (

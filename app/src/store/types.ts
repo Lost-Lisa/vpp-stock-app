@@ -267,7 +267,7 @@ export type PermKey =
   // finer access (unset = follows the older permission it came from, see PERM_FALLBACK)
   | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports' | 'trials' | 'approve' | 'apProduction' | 'apOrders' | 'apSales' | 'apAmount' | 'apStock' | 'apTrials';
 export type Perms = Partial<Record<PermKey, boolean>>;
-export type GroupId = 'owner' | 'manager' | 'approver' | 'approverProd' | 'approverSales' | 'sales' | 'worker' | 'viewer' | 'custom';
+export type GroupId = 'owner' | 'manager' | 'approver' | 'approverProd' | 'approverSales' | 'finance' | 'sales' | 'worker' | 'viewer' | 'custom';
 export type MemberStatus = 'pending' | 'active' | 'disabled';
 
 export interface Member {

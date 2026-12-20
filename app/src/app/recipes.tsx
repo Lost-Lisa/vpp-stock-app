@@ -13,13 +13,14 @@ import { colourById, visibleGroups } from '../store/catalog';
 import { qtyText, useMaterialRates, useMaterials } from '../store/materials';
 import { groupKey, lineText, ratioText, Recipe, recipesFor, rupee2, runningCost, useRecipes } from '../store/recipes';
 import { colors, type } from '../theme/tokens';
+import { useSeePrices } from '../store/money';
 
 export default function RecipesScreen() {
   const bi = useBi();
   const { can } = useAuth();
   const sheets = useSheets();
   const edit = can('recipes');
-  const seeCost = can('materials') || can('seeMoney');
+  const seeCost = useSeePrices();
   const all = useRecipes();
   const { materials } = useMaterials();
   const rates = useMaterialRates(seeCost);

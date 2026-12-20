@@ -117,7 +117,7 @@ function CustomerCard({ sales }: { sales: Sale[] }) {
       <View style={[styles.orderFoot, styles.wrapRow]}>
         {can('deliver') && !allOut
           ? sales
-              .filter((s) => deliveredOf(s) < s.qty)
+              .filter((s) => deliveredOf(s) < s.qty && s.approval !== 'pending' && s.approval !== 'rejected')
               .slice(0, 3)
               .map((s) => <Button key={s.id} variant="secondary" hi={`भेजें ${productById(s.productId).nameHi}`} en={`Deliver ${productById(s.productId).nameEn}`} onPress={() => sheets.open({ kind: 'delivery', saleId: s.id })} style={styles.footBtn} />)
           : null}

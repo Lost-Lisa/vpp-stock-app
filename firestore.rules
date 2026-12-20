@@ -336,12 +336,15 @@ service cloud.firestore {
       // only an open order changes; once confirmed or cancelled it is history
       // cancelling needs an approver; others can only ask (cancelRequest)
       allow update: if (can('sales') || appr('apOrders')) && resource.data.status == 'open'
-        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt'])
+        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'approvedSnap', 'updatedAt'])
         && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee)
         && (d().status != 'cancelled' || appr('apOrders'))
         && (d().status != 'confirmed' || d().get('approval', 'approved') == 'approved')
         && approvalKept('apOrders')
-        && (can('sales') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt']));
+        // only an order approver sets the approved version
+        && (!changed().hasAny(['approvedSnap']) || appr('apOrders'))
+        // an approver turning down an edit puts the approved version back, so lines may change then
+        && (can('sales') || decided('apOrders') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt']));
       allow delete: if admin();
     }
     // bags (containers with a printed number): a layer over product stock; the doc id is the number,

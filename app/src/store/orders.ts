@@ -46,8 +46,55 @@ export interface Order {
   /** missing = approved (orders made before approvals existed) */
   approval?: 'pending' | 'approved' | 'rejected';
   approvedBy?: string;
+  /** the last approved version: an edit waits for approval again, and turning it down puts this back */
+  approvedSnap?: OrderSnap | null;
   at: string;
   byName: string;
+}
+
+export interface OrderSnap {
+  customer: string;
+  customerId: string;
+  phone?: string | null;
+  dueDate?: string | null;
+  lines: OrderLine[];
+  deliveryFee: number;
+  note?: string | null;
+}
+
+export const snapOf = (o: { customer: string; customerId: string; phone?: string | null; dueDate?: string | null; lines: OrderLine[]; deliveryFee: number; note?: string | null }): OrderSnap => ({
+  customer: o.customer,
+  customerId: o.customerId,
+  phone: o.phone ?? null,
+  dueDate: o.dueDate ?? null,
+  lines: o.lines.map((l) => ({ productId: l.productId, qty: l.qty, rate: l.rate })),
+  deliveryFee: o.deliveryFee ?? 0,
+  note: o.note ?? null,
+});
+
+/** What an edit changed against the last approved version, in words ("Red mug 500 → 800"). */
+export function orderChanges(o: Order, name: (pid: ProductId) => string): string[] {
+  const s = o.approvedSnap;
+  if (!s) return [];
+  const out: string[] = [];
+  if (s.customer !== o.customer) out.push(`Customer ${s.customer} → ${o.customer}`);
+  const ids = [...new Set([...s.lines.map((l) => l.productId), ...o.lines.map((l) => l.productId)])];
+  for (const id of ids) {
+    const a = s.lines.filter((l) => l.productId === id);
+    const b = o.lines.filter((l) => l.productId === id);
+    const qa = a.reduce((x, l) => x + l.qty, 0);
+    const qb = b.reduce((x, l) => x + l.qty, 0);
+    if (!a.length) out.push(`+ ${name(id)} ${qb}`);
+    else if (!b.length) out.push(`− ${name(id)} (was ${qa})`);
+    else {
+      if (qa !== qb) out.push(`${name(id)} ${qa} → ${qb} pcs`);
+      if (a[0].rate !== b[0].rate) out.push(`${name(id)} rate ₹${a[0].rate} → ₹${b[0].rate}`);
+    }
+  }
+  if ((s.deliveryFee ?? 0) !== (o.deliveryFee ?? 0)) out.push(`Delivery fee ₹${s.deliveryFee ?? 0} → ₹${o.deliveryFee ?? 0}`);
+  if ((s.dueDate ?? '') !== (o.dueDate ?? '')) out.push(`Due ${s.dueDate || '—'} → ${o.dueDate || '—'}`);
+  if ((s.note ?? '') !== (o.note ?? '')) out.push('Note changed');
+  return out;
 }
 
 /** Short readable number: O-1219-4F7 (day + 3 characters). */
@@ -227,6 +274,8 @@ export function useOrderActions() {
         ...(i.dueDate ? { dueDate: i.dueDate } : {}),
         ...(i.note?.trim() ? { note: i.note.trim().slice(0, 200) } : {}),
       };
+      // an approver's own version is the approved one; someone else's edit keeps the last approved version to compare / restore
+      if (approver) data.approvedSnap = snapOf({ customer: name, customerId: data.customerId as string, phone: i.phone?.trim() || null, dueDate: i.dueDate || null, lines: data.lines as OrderLine[], deliveryFee: data.deliveryFee as number, note: i.note?.trim().slice(0, 200) || null });
       if (id) await backend.commit([{ kind: 'update', col: 'orders', id, data }]);
       else await backend.commit([{ kind: 'set', col: 'orders', id: `o-${newId()}`, data: { ...stamp(), ...data, no: orderNo(), status: 'open', bookedLines: [] } }]);
       bumpMaterials();
@@ -234,11 +283,20 @@ export function useOrderActions() {
     [stamp, approver],
   );
 
-  /** order approver: approve a waiting order, or turn it down (it is cancelled; the caller releases its bags) */
+  /**
+   * Order approver: approve a waiting order (it becomes the approved version), or turn it down.
+   * Turning down an edit puts the last approved version back; turning down a new order cancels it (the caller releases its bags).
+   */
   const decideOrder = useCallback(
     async (o: Order, ok: boolean) => {
       const at = new Date().toISOString();
-      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: ok ? { approval: 'approved', approvedBy: member?.name ?? '', approvedAt: at, updatedAt: SERVER_TIME } : { approval: 'rejected', approvedBy: member?.name ?? '', approvedAt: at, status: 'cancelled', statusAt: at, statusBy: member?.name ?? '', updatedAt: SERVER_TIME } }]);
+      const by = member?.name ?? '';
+      const data = ok
+        ? { approval: 'approved', approvedBy: by, approvedAt: at, approvedSnap: snapOf(o), updatedAt: SERVER_TIME }
+        : o.approvedSnap
+          ? { ...o.approvedSnap, approval: 'approved', approvedBy: by, approvedAt: at, updatedAt: SERVER_TIME }
+          : { approval: 'rejected', approvedBy: by, approvedAt: at, status: 'cancelled', statusAt: at, statusBy: by, updatedAt: SERVER_TIME };
+      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data }]);
       bumpMaterials();
     },
     [member],

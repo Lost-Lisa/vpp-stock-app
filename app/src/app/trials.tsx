@@ -33,6 +33,7 @@ import {
   useTrials,
 } from '../store/trials';
 import { colors, type } from '../theme/tokens';
+import { useSeePrices } from '../store/money';
 
 type Tab = 'board' | 'moulds' | 'trials' | 'invoices';
 const p2 = (n: number) => String(n).padStart(2, '0');
@@ -51,6 +52,7 @@ const parseLocal = (s: string) => {
 const num = (s: string) => parseAmount(s) || 0;
 
 export default function TrialsScreen() {
+  const money = useSeePrices();
   const bi = useBi();
   const { can, isAdmin } = useAuth();
   const { modules } = useModules();
@@ -81,7 +83,7 @@ export default function TrialsScreen() {
             ['board', 'मशीनें', 'Machines'],
             ['moulds', 'मोल्ड', 'Moulds'],
             ['trials', 'ट्रायल', 'Trials'],
-            ['invoices', 'बिल', 'Invoices'],
+            ...(money ? [['invoices', 'बिल', 'Invoices'] as const] : []),
           ] as const
         ).map(([id, hi, en]) => (
           <Chip key={id} label={bi(hi, en)} selected={tab === id} tone={tab === id ? 'ok' : 'neutral'} onPress={() => setTab(id)} />
@@ -106,6 +108,7 @@ type Api = ReturnType<typeof useTrials> & { data: NonNullable<ReturnType<typeof 
 type M = { id: string; name: string; tonnage?: number; ratePerHour?: number };
 
 function Board({ trials, machines }: { trials: Trial[]; machines: M[] }) {
+  const money = useSeePrices();
   const bi = useBi();
   const [now] = useState(() => Date.now());
   if (!machines.length) return <Card style={styles.gap}><EmptyNote hi="पहले मशीनें जोड़ें (और → मशीनें)" en="Add machines first (More → Machines)" /></Card>;
@@ -121,7 +124,7 @@ function Board({ trials, machines }: { trials: Trial[]; machines: M[] }) {
               <Text style={[type.bodySemi, styles.flex]}>{`${m.name}${m.tonnage ? ` · ${m.tonnage} T` : ''}`}</Text>
               <Chip tone={running ? 'pending' : 'ok'} label={running ? bi('चल रहा', 'Running') : bi('खाली', 'Free')} />
             </View>
-            <Text style={type.small}>{`${m.ratePerHour ? `₹${m.ratePerHour}/h · ` : ''}${bi('अगला खाली', 'Next free')}: ${new Date(nf.free).getTime() <= now + 60000 ? bi('अभी', 'now') : short(nf.free)}`}</Text>
+            <Text style={type.small}>{`${m.ratePerHour && money ? `₹${m.ratePerHour}/h · ` : ''}${bi('अगला खाली', 'Next free')}: ${new Date(nf.free).getTime() <= now + 60000 ? bi('अभी', 'now') : short(nf.free)}`}</Text>
             {mine.map((x) => (
               <View key={x.id} style={styles.slot}>
                 <Text style={[type.body, styles.flex]} numberOfLines={1}>{`${mouldTag(x.mouldNo)} ${x.mouldName} · ${roundLabel(x.round)} · ${x.party}`}</Text>
@@ -136,6 +139,7 @@ function Board({ trials, machines }: { trials: Trial[]; machines: M[] }) {
 }
 
 function Moulds({ api }: { api: Api }) {
+  const money = useSeePrices();
   const bi = useBi();
   const brand = useBrand();
   const submit = useSubmit();
@@ -202,7 +206,7 @@ function Moulds({ api }: { api: Api }) {
               <Chip tone={st.tone} label={bi(st.hi, st.en)} />
             </View>
             <Text style={[type.small, styles.gapS]}>
-              {bi(`${trials.length} ट्रायल · ${m.corrections} सुधार · ${hours.toFixed(1)} घंटे · ${rupee(cost)}`, `${trials.length} trials · ${m.corrections} corrections · ${hours.toFixed(1)} h run · ${rupee(cost)}`)}
+              {bi(`${trials.length} ट्रायल · ${m.corrections} सुधार · ${hours.toFixed(1)} घंटे${money ? ` · ${rupee(cost)}` : ''}`, `${trials.length} trials · ${m.corrections} corrections · ${hours.toFixed(1)} h run${money ? ` · ${rupee(cost)}` : ''}`)}
               {trials.length ? ` · ${trials.map((x) => `${roundLabel(x.round)} ${x.machineName}${x.result ? ` (${x.result})` : ''}`).join(', ')}` : ''}
             </Text>
             <View style={[styles.chips, styles.gapS]}>
@@ -217,6 +221,7 @@ function Moulds({ api }: { api: Api }) {
 }
 
 function Trials({ api, machines }: { api: Api; machines: M[] }) {
+  const money = useSeePrices();
   const bi = useBi();
   const submit = useSubmit();
   const [book, setBook] = useState(false);
@@ -267,7 +272,7 @@ function Trials({ api, machines }: { api: Api; machines: M[] }) {
             <View style={styles.flex}><TextField label="शुरू · Start (YYYY-MM-DD HH:MM)" value={startV} onChangeText={setStart} maxLength={16} /></View>
             <View style={styles.flex}><TextField label="अनुमानित घंटे · Est. hours" value={hours} onChangeText={setHours} numeric /></View>
           </View>
-          <View style={styles.two}>
+          <View style={[styles.two, !money && { display: 'none' }]}>
             <View style={styles.flex}><TextField label="₹/घंटा · Rate per hour" value={rateV} onChangeText={setRate} numeric /></View>
             <View style={styles.flex}><TextField label="सेटअप ₹ · Setup / loading" value={f.setup} onChangeText={(v) => setF({ ...f, setup: v })} numeric /></View>
           </View>
@@ -275,14 +280,14 @@ function Trials({ api, machines }: { api: Api; machines: M[] }) {
           {matBy === 'party' ? <TextField label="कौन सा माल · Which material (party register)" value={matName} onChangeText={setMatName} placeholder="PP granules · Natural" maxLength={80} /> : null}
           <View style={styles.two}>
             <View style={styles.flex}><TextField label="मटीरियल kg · Material kg" value={f.materialKg} onChangeText={(v) => setF({ ...f, materialKg: v })} numeric /></View>
-            <View style={styles.flex}><TextField label="₹/kg" value={f.materialRate} onChangeText={(v) => setF({ ...f, materialRate: v })} numeric /></View>
+            <View style={[styles.flex, !money && { display: 'none' }]}><TextField label="₹/kg" value={f.materialRate} onChangeText={(v) => setF({ ...f, materialRate: v })} numeric /></View>
           </View>
-          <View style={styles.two}>
+          <View style={[styles.two, !money && { display: 'none' }]}>
             <View style={styles.flex}><TextField label="डिलीवरी ₹ · Delivery" value={f.delivery} onChangeText={(v) => setF({ ...f, delivery: v })} numeric /></View>
             <View style={styles.flex}><TextField label="अन्य ₹ · Other" value={f.other} onChangeText={(v) => setF({ ...f, other: v })} numeric /></View>
           </View>
           <TextField label="टिप्पणी · Note" value={f.note} onChangeText={(v) => setF({ ...f, note: v })} maxLength={200} />
-          <Text style={type.small}>{bi(`अनुमानित ख़र्च ${rupee(Math.round(num(hours) * num(rateV) + (matBy === 'party' ? 0 : num(f.materialKg) * num(f.materialRate)) + num(f.setup) + num(f.delivery) + num(f.other)))}`, `Estimated ${rupee(Math.round(num(hours) * num(rateV) + (matBy === 'party' ? 0 : num(f.materialKg) * num(f.materialRate)) + num(f.setup) + num(f.delivery) + num(f.other)))}`)}</Text>
+          <Text style={[type.small, !money && { display: 'none' }]}>{bi(`अनुमानित ख़र्च ${rupee(Math.round(num(hours) * num(rateV) + (matBy === 'party' ? 0 : num(f.materialKg) * num(f.materialRate)) + num(f.setup) + num(f.delivery) + num(f.other)))}`, `Estimated ${rupee(Math.round(num(hours) * num(rateV) + (matBy === 'party' ? 0 : num(f.materialKg) * num(f.materialRate)) + num(f.setup) + num(f.delivery) + num(f.other)))}`)}</Text>
           <ErrorNote message={submit.error} />
           <Button
             hi="बुक करें"
@@ -329,6 +334,7 @@ function Trials({ api, machines }: { api: Api; machines: M[] }) {
 }
 
 function TrialCard({ t, open, onToggle, api }: { t: Trial; open: boolean; onToggle: () => void; api: Api }) {
+  const money = useSeePrices();
   const bi = useBi();
   const submit = useSubmit();
   const c = trialCost(t);
@@ -351,12 +357,12 @@ function TrialCard({ t, open, onToggle, api }: { t: Trial; open: boolean; onTogg
         </View>
         <View style={styles.right}>
           <Chip tone={tone} label={t.status === 'booked' ? bi('बुक', 'Booked') : t.status === 'running' ? bi('चल रहा', 'Running') : t.status === 'done' ? bi(`हो गया${t.result ? ` · ${t.result}` : ''}`, `Done${t.result ? ` · ${t.result}` : ''}`) : bi('रद्द', 'Cancelled')} />
-          <Text style={type.num}>{rupee(c.total)}</Text>
+          {money ? <Text style={type.num}>{rupee(c.total)}</Text> : null}
         </View>
       </Pressable>
       {open ? (
         <>
-          <Text style={[type.small, styles.gapS]}>{`Machine ${rupee(c.machine)} (${trialHours(t).toFixed(1)} h × ₹${t.ratePerHour}) · material ${rupee(c.material)} · setup/delivery/other ${rupee(c.extra)}`}</Text>
+          <Text style={[type.small, styles.gapS, !money && { display: 'none' }]}>{`Machine ${rupee(c.machine)} (${trialHours(t).toFixed(1)} h × ₹${t.ratePerHour}) · material ${rupee(c.material)} · setup/delivery/other ${rupee(c.extra)}`}</Text>
           {t.approval === 'pending' ? <Text style={[type.bodySemi, { color: colors.warning }]}>{bi('⏳ बुकिंग मंज़ूरी के लिए · मंज़ूरी के बाद शुरू होगा', '⏳ Booking under approval · can start after approval')}</Text> : null}
           {t.status === 'booked' ? (
             <View style={[styles.chips, styles.gapS]}>
@@ -372,7 +378,7 @@ function TrialCard({ t, open, onToggle, api }: { t: Trial; open: boolean; onTogg
               </View>
               <View style={styles.two}>
                 <View style={styles.flex}><TextField label="मटीरियल kg · Material used" value={kg} onChangeText={setKg} numeric /></View>
-                <View style={styles.flex}><TextField label="डिलीवरी ₹ · Delivery" value={delivery} onChangeText={setDelivery} numeric /></View>
+                <View style={[styles.flex, !money && { display: 'none' }]}><TextField label="डिलीवरी ₹ · Delivery" value={delivery} onChangeText={setDelivery} numeric /></View>
               </View>
               <ChoiceRow label="नतीजा · Result" value={result} onChange={setResult} options={TRIAL_RESULTS.map((r) => ({ id: r.id, label: bi(r.hi, r.en) }))} />
               {result !== 'ok' ? <TextField label="क्या सुधारना है · What to correct" value={correction} onChangeText={setCorrection} multiline maxLength={300} /> : null}

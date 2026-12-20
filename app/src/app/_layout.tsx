@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthScreen } from '../components/AuthScreen';
 import { SheetHost } from '../components/sheets/SheetHost';
+import { ApprovalBar } from '../components/ApprovalBar';
 import { TabBar, WIDE } from '../components/TabBar';
 import { Skeleton } from '../components/ui';
 import { LangProvider } from '../lib/lang';
@@ -115,6 +116,7 @@ function MainTabs() {
         <Tabs.Screen name="ledger" options={{ title: 'खाता' }} />
         <Tabs.Screen name="cash" options={{ title: 'नकद' }} />
       </Tabs>
+      {phase === 'in' && !VIVID ? <ApprovalBar /> : null}
     </SheetHost>
   );
 }

@@ -17,6 +17,7 @@ import { Text } from '../Text';
 import { VariantPicker } from '../VariantPicker';
 import { Toggle } from '../Toggle';
 import { Button, ErrorNote } from '../ui';
+import { useSeePrices } from '../../store/money';
 
 interface Row {
   key: string;
@@ -30,9 +31,10 @@ interface Row {
 
 export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; productId?: string; onDone: () => void }) {
   const bi = useBi();
-  const { can, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const { materials } = useMaterials();
-  const rates = useMaterialRates(can('materials') || can('seeMoney'));
+  const showCost = useSeePrices();
+  const rates = useMaterialRates(showCost);
   const all = useRecipes() ?? [];
   const submit = useSubmit();
 
@@ -67,7 +69,6 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
   });
   const ratio = ratioText(items, materials, bi);
   const cost = runningCost(items, rates, { labourCost: parseAmount(labourCost), otherCost: parseAmount(otherCost) });
-  const showCost = can('materials') || can('seeMoney');
 
   const save = async () => {
     if (!(batchQty > 0)) return setErr('बैच में कितने पीस · Enter how many pieces a batch makes');
