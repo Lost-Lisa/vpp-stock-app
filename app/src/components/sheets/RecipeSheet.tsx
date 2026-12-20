@@ -14,6 +14,7 @@ import { colors, radius, type } from '../../theme/tokens';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { Icon } from '../Icon';
 import { Text } from '../Text';
+import { VariantPicker } from '../VariantPicker';
 import { Toggle } from '../Toggle';
 import { Button, ErrorNote } from '../ui';
 
@@ -71,7 +72,7 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
   const save = async () => {
     if (!(batchQty > 0)) return setErr('बैच में कितने पीस · Enter how many pieces a batch makes');
     if (!items.some((i) => i.qty > 0)) return setErr('कम से कम एक माल की मात्रा लिखें · Enter at least one material amount');
-    const missingSize = rows.find((r) => materials.find((m) => m.id === r.materialId)?.sizes?.length && !r.size && parseAmount(r.amount || r.rods) > 0);
+    const missingSize = rows.find((r) => { const mm = materials.find((m) => m.id === r.materialId); return mm?.sizes?.length && !mm.sizes.includes(r.size) && parseAmount(r.amount || r.rods) > 0; });
     if (missingSize) return setErr('साइज़/रंग चुनें · Pick the size / colour for each material that has one');
     setErr('');
     const r: Recipe = {
@@ -119,13 +120,13 @@ export function RecipeSheet({ recipe, productId, onDone }: { recipe?: Recipe; pr
           <View key={r.key} style={styles.row}>
             <View style={styles.rowHead}>
               <View style={styles.flex}>
-                <SelectField label="माल · Material" value={r.materialId} onChange={(v) => setRow(r.key, { materialId: v, size: '', unit: materials.find((x) => x.id === v)?.unit ?? 'kg' })} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+                <SelectField label="माल · Material" value={r.materialId} onChange={(v) => setRow(r.key, { materialId: v, size: '', unit: materials.find((x) => x.id === v)?.unit ?? 'kg' })} options={materials.filter((m) => !m.hidden && !m.deleted).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
               </View>
               <Pressable onPress={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} accessibilityRole="button" accessibilityLabel="Remove" hitSlop={10} style={styles.remove}>
                 <Icon name="trash" size={18} color={colors.destructive} />
               </Pressable>
             </View>
-            {m?.sizes?.length ? <ChoiceRow label={m.id === 'colour' ? 'रंग · Colour' : 'साइज़ · Size'} value={r.size} onChange={(v) => setRow(r.key, { size: v })} options={m.sizes.map((x) => ({ id: x, label: x }))} /> : null}
+            {m?.sizes?.length ? <VariantPicker material={m} value={r.size} onChange={(v) => setRow(r.key, { size: v })} /> : null}
             {rodMode ? (
               <>
                 <View style={styles.two}>

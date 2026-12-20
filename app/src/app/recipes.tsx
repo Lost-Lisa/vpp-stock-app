@@ -18,7 +18,7 @@ export default function RecipesScreen() {
   const bi = useBi();
   const { can } = useAuth();
   const sheets = useSheets();
-  const edit = can('materials');
+  const edit = can('recipes');
   const seeCost = can('materials') || can('seeMoney');
   const all = useRecipes();
   const { materials } = useMaterials();

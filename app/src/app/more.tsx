@@ -126,11 +126,17 @@ export default function MoreScreen() {
         <Card flush style={styles.cardGap}>
           {!VIVID && seeSales ? (
             <>
-              <ListLink icon="target" title="ऑर्डर जाँच और उत्पादन लक्ष्य · Order check & targets" sub="स्टॉक, ETD, लागत, मुनाफ़ा, रोज़ का लक्ष्य · Stock, ETD, cost, profit, daily target" onPress={() => router.push('/orders')} />
-              <Hairline inset />
+              {can('orders') ? (
+                <>
+                  <ListLink icon="target" title="ऑर्डर जाँच और उत्पादन लक्ष्य · Order check & targets" sub="स्टॉक, ETD, लागत, मुनाफ़ा, रोज़ का लक्ष्य · Stock, ETD, cost, profit, daily target" onPress={() => router.push('/orders')} />
+                  <Hairline inset />
+                </>
+              ) : null}
               <ListLink icon="barcode" title="बैग और टैग · Bags & tags" sub="बैग में भरें, टैग छापें, स्कैन करें · Pack, print tags, scan" onPress={() => router.push('/bags')} />
               <Hairline inset />
               <ListLink icon="clipboard-text" title="बिल और GST · Billing & GST" sub="हमारा GSTIN, GST दर, बैंक, शर्तें · Our GSTIN, rate, bank, terms" onPress={() => router.push('/billing')} />
+              <Hairline inset />
+              <ListLink icon="factory" title="मशीनें · Machines" sub="उत्पादन किस मशीन पर · Which machine made the production" onPress={() => router.push('/machines')} />
               <Hairline inset />
               <ListLink icon="target" title="बिक्री का नक्शा · Sales map" sub="तुरंत बिक्री कहाँ हुई · Where quick sales happened" onPress={() => router.push('/salesmap')} />
               <Hairline inset />
@@ -154,7 +160,7 @@ export default function MoreScreen() {
           <Hairline inset />
           <ListLink icon="clock-counter-clockwise" title="हाल की गतिविधि · Recent activity" sub="तारीख से छाँटें · filter by date range" onPress={() => router.push('/activity')} />
           <Hairline inset />
-          <ListLink icon="chart-line-up" title="रिपोर्ट और ग्राफ़ · Reports" sub="दैनिक, साप्ताहिक, मासिक, वार्षिक" onPress={() => router.push('/reports')} />
+          {can('reports') ? <ListLink icon="chart-line-up" title="रिपोर्ट और ग्राफ़ · Reports" sub="दैनिक, साप्ताहिक, मासिक, वार्षिक" onPress={() => router.push('/reports')} /> : null}
           {seeSales ? (
             <>
               <Hairline inset />

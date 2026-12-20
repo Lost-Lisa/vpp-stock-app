@@ -96,6 +96,7 @@ function Form({ initial }: { initial: BillingSettings }) {
           </View>
           <TextField label="शाखा · Branch" value={f.bankBranch} onChangeText={set('bankBranch')} editable={isAdmin} maxLength={60} />
           <TextField label="UPI" value={f.upi} onChangeText={set('upi')} editable={isAdmin} maxLength={60} />
+          <TextField label="उधार के दिन · Credit days (later = late payment)" value={String(f.creditDays ?? 30)} onChangeText={(v) => set('creditDays')(v.replace(/\D/g, ''))} editable={isAdmin} numeric />
           <TextField label="शर्तें · Terms" value={f.terms} onChangeText={set('terms')} editable={isAdmin} multiline maxLength={400} />
         </View>
       </Card>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSubmit } from '../../lib/useSubmit';
-import { RESET_GROUPS, ResetGroup } from '../../store/reset';
+import { ALL_RESET_GROUPS, RESET_GROUPS, ResetGroup } from '../../store/reset';
 import { useStore } from '../../store/store';
 import { colors, radius, type } from '../../theme/tokens';
 import { TextField } from '../Fields';
@@ -43,6 +43,12 @@ export function ResetSheet({ onDone }: { onDone: () => void }) {
       </View>
 
       <Text style={type.bodySemi}>क्या हटाना है? · What to clear?</Text>
+      <Button
+        variant={picked.length === ALL_RESET_GROUPS.length ? 'primary' : 'secondary'}
+        hi="सब कुछ हटाएँ (लॉगिन और अनुमति छोड़कर)"
+        en="Everything except logins & access control"
+        onPress={() => setPicked(picked.length === ALL_RESET_GROUPS.length ? [] : [...ALL_RESET_GROUPS])}
+      />
       <View style={styles.list}>
         {RESET_GROUPS.map((g, i) => {
           const on = picked.includes(g.id);
@@ -57,7 +63,7 @@ export function ResetSheet({ onDone }: { onDone: () => void }) {
           );
         })}
       </View>
-      <Text style={type.small}>उत्पाद, रेट, साझेदार, लोग और लॉगिन नहीं हटते · Products, prices, partners, people and logins are kept</Text>
+      <Text style={type.small}>यूज़र, लॉगिन, अनुमतियाँ, साझेदार, GST सेटिंग हमेशा रहते हैं · Users, logins, access control, partners and GST settings are always kept</Text>
 
       {isLive ? (
         <TextField label="पक्का करने के लिए RESET लिखें · Type RESET to confirm" value={confirm} onChangeText={setConfirm} />

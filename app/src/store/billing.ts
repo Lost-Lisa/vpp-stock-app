@@ -41,6 +41,8 @@ export interface BillingSettings {
   bankBranch: string;
   upi: string;
   terms: string;
+  /** days a buyer has to pay; later counts as a late payment in Reports */
+  creditDays: number;
 }
 
 export const DEFAULT_BILLING: BillingSettings = {
@@ -58,6 +60,7 @@ export const DEFAULT_BILLING: BillingSettings = {
   bankIfsc: '',
   bankBranch: '',
   upi: '',
+  creditDays: 30,
   terms: 'Goods once sold will not be taken back. Interest @18% p.a. on bills unpaid after 30 days. Subject to Prayagraj jurisdiction.',
 };
 
@@ -79,7 +82,7 @@ export function useBilling() {
   const save = useCallback(async (next: BillingSettings) => {
     if (next.gstin && !gstinValid(next.gstin)) throw new AppError('gstin', 'GSTIN सही नहीं · The GSTIN is not valid');
     const clean = Object.fromEntries(BILLING_KEYS.map((k) => [k, typeof next[k] === 'string' ? (next[k] as string).trim() : next[k]]));
-    await backend.commit([{ kind: 'set', col: 'settings', id: 'billing', data: { ...clean, gstRate: Number(next.gstRate) || 0, updatedAt: SERVER_TIME } }]);
+    await backend.commit([{ kind: 'set', col: 'settings', id: 'billing', data: { ...clean, gstRate: Number(next.gstRate) || 0, creditDays: Math.max(0, Math.round(Number(next.creditDays) || 0)), updatedAt: SERVER_TIME } }]);
     bumpMaterials();
   }, []);
   return { settings: s, save };

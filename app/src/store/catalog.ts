@@ -253,16 +253,32 @@ export const PERM_LIST: { id: PermKey; hi: string; en: string }[] = [
   { id: 'settle', hi: 'साझेदारों को पैसे लौटाना', en: 'Settle partner dues' },
   { id: 'setPrices', hi: 'रेट तय करना', en: 'Set prices' },
   { id: 'materials', hi: 'कच्चा माल: खरीद और खपत', en: 'Raw material: purchases & use' },
+  { id: 'orders', hi: 'ऑर्डर बुक और लक्ष्य', en: 'Order book & targets' },
+  { id: 'bags', hi: 'बैग और टैग (भरना, निकालना)', en: 'Bags & tags (pack, take out)' },
+  { id: 'billing', hi: 'GST बिल और तुरंत बिक्री', en: 'GST bills & quick sale' },
+  { id: 'deliver', hi: 'डिलीवरी दर्ज करना', en: 'Record deliveries' },
+  { id: 'recipes', hi: 'कच्चा माल प्रति उत्पाद बदलना', en: 'Edit raw material per product' },
+  { id: 'reports', hi: 'रिपोर्ट देखना', en: 'See reports' },
 ];
 
-const ALL: Perms = { production: true, stockAdd: true, sales: true, payments: true, expenses: true, seeMoney: true, enterForOthers: true, settle: true, setPrices: true, materials: true };
+/** New permissions nobody has set yet follow the older one they were split from, so nothing changes until the admin decides. */
+export const PERM_FALLBACK: Partial<Record<PermKey, (p: Perms) => boolean>> = {
+  orders: (p) => !!(p.sales || p.seeMoney || p.payments || p.materials),
+  bags: (p) => !!(p.production || p.stockAdd || p.sales),
+  billing: (p) => !!p.sales,
+  deliver: (p) => !!p.sales,
+  recipes: (p) => !!p.materials,
+  reports: () => true,
+};
+
+const ALL: Perms = { production: true, stockAdd: true, sales: true, payments: true, expenses: true, seeMoney: true, enterForOthers: true, settle: true, setPrices: true, materials: true, orders: true, bags: true, billing: true, deliver: true, recipes: true, reports: true };
 const MANAGER: Perms = { ...ALL, setPrices: false };
 export const GROUPS: { id: GroupId; hi: string; en: string; perms: Perms }[] = [
   { id: 'owner', hi: 'मालिक', en: 'Owner', perms: ALL },
   { id: 'manager', hi: 'मैनेजर', en: 'Manager', perms: MANAGER },
-  { id: 'sales', hi: 'बिक्री', en: 'Sales', perms: { sales: true, payments: true, seeMoney: true } },
-  { id: 'worker', hi: 'मज़दूर', en: 'Worker', perms: { production: true } },
-  { id: 'viewer', hi: 'सिर्फ़ देखना', en: 'Viewer', perms: { seeMoney: true } },
+  { id: 'sales', hi: 'बिक्री', en: 'Sales', perms: { sales: true, payments: true, seeMoney: true, orders: true, bags: true, billing: true, deliver: true, reports: true } },
+  { id: 'worker', hi: 'मज़दूर', en: 'Worker', perms: { production: true, bags: true } },
+  { id: 'viewer', hi: 'सिर्फ़ देखना', en: 'Viewer', perms: { seeMoney: true, reports: true } },
   { id: 'custom', hi: 'अपने हिसाब से', en: 'Custom', perms: {} },
 ];
 export const groupById = (id: GroupId) => GROUPS.find((g) => g.id === id) ?? GROUPS[5];

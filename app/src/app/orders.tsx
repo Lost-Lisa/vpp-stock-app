@@ -68,6 +68,15 @@ export default function OrdersScreen() {
   const [tab, setTab] = useState<Tab>('check');
   const [editing, setEditing] = useState<Order | undefined>(undefined);
   const P = usePlanning();
+  const { can } = useAuth();
+  if (!can('orders'))
+    return (
+      <Screen header={<ScreenHeader back eyebrow="ऑर्डर · Orders" title={bi('ऑर्डर', 'Orders')} />}>
+        <Card style={styles.gap}>
+          <EmptyNote hi="आपको ऑर्डर देखने की अनुमति नहीं" en="You don't have access to orders" />
+        </Card>
+      </Screen>
+    );
   return (
     <Screen header={<ScreenHeader back eyebrow="ऑर्डर · Orders" title={bi('ऑर्डर और उत्पादन लक्ष्य', 'Orders & production targets')} subtitle={bi('ऑर्डर जाँचें, बुक करें, रोज़ का लक्ष्य देखें', 'Check an order, book it, see the daily target')} />}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>

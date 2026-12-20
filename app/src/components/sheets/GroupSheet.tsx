@@ -52,7 +52,7 @@ export function GroupSheet({ group, onDone }: { group: ProductGroup; onDone: () 
     setMembers((m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v === id ? std.id : v])));
   };
 
-  const matOptions = materials.filter((m) => !m.hidden).map((m) => ({ value: m.id, label: bi(m.nameHi, m.nameEn) }));
+  const matOptions = materials.filter((m) => !m.hidden && !m.deleted).map((m) => ({ value: m.id, label: bi(m.nameHi, m.nameEn) }));
 
   const save = async () => {
     if (!nameHi.trim() && !nameEn.trim()) return setErr(bi('नाम लिखें', 'Enter a name'));

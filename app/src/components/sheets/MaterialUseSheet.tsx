@@ -1,3 +1,4 @@
+import { VariantPicker } from '../VariantPicker';
 // Take raw material out of stock (used in production, vehicle…) or set opening stock.
 import React, { useState } from 'react';
 import { parseAmount } from '../../lib/format';
@@ -30,7 +31,7 @@ export function MaterialUseSheet({ materialId, mode = 'use', onDone }: { materia
     const q = parseAmount(qty);
     const e = {
       qty: q > 0 ? undefined : 'मात्रा लिखें · Enter the quantity',
-      size: m.sizes?.length && !size ? 'साइज़ चुनें · Pick a size' : undefined,
+      size: m.sizes?.length && !m.sizes.includes(size) ? 'टाइप / रंग / साइज़ चुनें · Pick the type, colour and size' : undefined,
     };
     setErr(e);
     if (e.qty || e.size) return;
@@ -54,8 +55,8 @@ export function MaterialUseSheet({ materialId, mode = 'use', onDone }: { materia
           ]}
         />
       ) : null}
-      <SelectField label="सामान · Material" value={mid} onChange={(v) => (setMid(v), setSize(''))} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
-      {m.sizes?.length ? <ChoiceRow label="साइज़ · Size" value={size} onChange={setSize} options={m.sizes.map((s) => ({ id: s, label: s }))} /> : null}
+      <SelectField label="सामान · Material" value={mid} onChange={(v) => (setMid(v), setSize(''))} options={materials.filter((m) => !m.hidden && !m.deleted).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+      <VariantPicker material={m} value={size} onChange={setSize} stock={stock} />
       {err.size ? <ErrorNote message={err.size} /> : null}
       <TextField
         label={`मात्रा · Quantity (${u.en})`}

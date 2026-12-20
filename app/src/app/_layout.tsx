@@ -107,6 +107,7 @@ function MainTabs() {
         <Tabs.Screen name="invoice" options={{ title: 'बिल' }} />
         <Tabs.Screen name="billing" options={{ title: 'GST' }} />
         <Tabs.Screen name="salesmap" options={{ title: 'नक्शा' }} />
+        <Tabs.Screen name="machines" options={{ title: 'मशीन' }} />
       </Tabs>
     </SheetHost>
   );

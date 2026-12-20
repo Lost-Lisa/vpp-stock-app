@@ -35,7 +35,7 @@ type QuickAction = 'production' | 'sale' | 'quicksale' | 'payment' | 'expense';
 const QUICK: { icon: PhIconName; hi: string; en: string; action: QuickAction; perm: PermKey; tint: string }[] = [
   { icon: 'factory', hi: 'उत्पादन जोड़ें', en: 'Add production', action: 'production', perm: 'production', tint: colors.tileGreen },
   { icon: 'shopping-cart', hi: 'बिक्री जोड़ें', en: 'Add sale', action: 'sale', perm: 'sales', tint: colors.tileOrange },
-  { icon: 'basket', hi: 'तुरंत बिक्री', en: 'Quick sale', action: 'quicksale', perm: 'sales', tint: colors.tileOrange },
+  { icon: 'basket', hi: 'तुरंत बिक्री', en: 'Quick sale', action: 'quicksale', perm: 'billing', tint: colors.tileOrange },
   { icon: 'currency-inr', hi: 'भुगतान जोड़ें', en: 'Add payment', action: 'payment', perm: 'payments', tint: colors.tileBlue },
   { icon: 'receipt', hi: 'खर्च जोड़ें', en: 'Add expense', action: 'expense', perm: 'expenses', tint: colors.tileViolet },
 ];

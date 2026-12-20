@@ -14,7 +14,7 @@ import { Button, Card, Chip, EmptyNote, Hairline, Label, SectionHeader, Skeleton
 import { rupee, rupeeShort } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useAuth } from '../store/auth';
-import { groupOfMaterial, MAT_GROUPS, Purchase, qtyText, stockLines, todayISO, UNIT_TEXT, useMaterialMoves, useMaterials, usePurchases } from '../store/materials';
+import { groupOfMaterial, MAT_GROUPS, Material, Purchase, qtyText, stockKey, todayISO, typesOf, UNIT_TEXT, useMaterialMoves, useMaterials, usePurchases, useVariantRates, VariantRates } from '../store/materials';
 import { PhIconName } from '../theme/phIcons';
 import { colors, type } from '../theme/tokens';
 
@@ -31,7 +31,7 @@ export default function MaterialsScreen() {
   const uses = useProdUses(20);
   const router = useRouter();
 
-  const lines = stock ? stockLines(materials, stock) : undefined;
+  const rates = useVariantRates(seeBuys);
   const nameOf = (id: string) => {
     const m = materials.find((x) => x.id === id);
     return m ? bi(m.nameHi, m.nameEn) : id;
@@ -64,62 +64,33 @@ export default function MaterialsScreen() {
       ) : null}
 
       <SectionHeader hi="स्टॉक" en="Stock now" />
-      {!lines ? (
+      {!stock ? (
         <SkeletonCard lines={4} />
       ) : (
-        MAT_GROUPS.map((g) => ({ g, ls: lines.filter((l) => !l.m.hidden && groupOfMaterial(l.m) === g.id) })).filter((x) => x.ls.length).map(({ g, ls }) => (
-        <View key={g.id}>
-        <Label style={styles.groupLabel}>{bi(g.hi, g.en)}</Label>
-        <Card flush>
-          {ls.map((l, i) => {
-            const low = l.qty <= l.m.lowAt;
-            const ord = !l.size || i === ls.findIndex((x) => x.m.id === l.m.id) ? onOrder[l.m.id] : 0;
-            return (
-              <View key={`${l.m.id}-${l.size ?? ''}`}>
-                {i > 0 ? <Hairline inset /> : null}
-                <View style={styles.row}>
-                  <Pressable
-                    disabled={!isAdmin}
-                    onPress={() => sheets.open({ kind: 'materialPhoto', material: l.m })}
-                    accessibilityRole={isAdmin ? 'button' : undefined}
-                    accessibilityLabel={isAdmin ? bi(`${l.m.nameHi} की फ़ोटो`, `Photo of ${l.m.nameEn}`) : undefined}
-                  >
-                    {l.m.photoId ? (
-                      <ProductIcon photoId={l.m.photoId} width={52} height={40} radius={10} />
-                    ) : (
-                      <View style={[styles.icon, low && styles.iconLow]}>
-                        <Icon name={isAdmin ? 'camera' : (l.m.icon as PhIconName)} size={20} color={low ? colors.destructive : colors.primary} />
-                      </View>
-                    )}
-                  </Pressable>
-                  <Pressable style={styles.rowMain} disabled={!write} onPress={() => sheets.open({ kind: 'materialUse', materialId: l.m.id })} accessibilityRole={write ? 'button' : undefined}>
-                  <View style={styles.flex}>
-                    <Text style={type.bodySemi} numberOfLines={1}>{`${bi(l.m.nameHi, l.m.nameEn)}${l.size ? ` · ${l.size}` : ''}`}</Text>
-                    {ord ? <Text style={type.small}>{bi(`ऑर्डर पर ${qtyText(ord)} ${UNIT_TEXT[l.m.unit].hi}`, `${qtyText(ord)} ${UNIT_TEXT[l.m.unit].en} on order`)}</Text> : null}
-                  </View>
-                  {low ? <Chip tone="due" label={l.qty <= 0 ? bi('ख़त्म', 'Out') : bi('कम', 'Low')} /> : null}
-                  <View style={styles.right}>
-                    <Text style={type.num}>{qtyText(l.qty)}</Text>
-                    <Text style={type.small}>{unitOf(l.m.id)}</Text>
-                  </View>
-                  </Pressable>
-                  {isAdmin && (!l.size || ls.findIndex((x) => x.m.id === l.m.id) === i) ? (
-                    <Pressable onPress={() => sheets.open({ kind: 'material', material: l.m })} accessibilityRole="button" accessibilityLabel={`Edit ${l.m.nameEn}`} hitSlop={8} style={styles.edit}>
-                      <Icon name="pencil-simple" size={18} color={colors.mutedForeground} />
-                    </Pressable>
-                  ) : isAdmin ? <View style={styles.edit} /> : null}
-                </View>
-              </View>
-            );
-          })}
-        </Card>
-        </View>
-        ))
+        MAT_GROUPS.map((g) => ({ g, ms: materials.filter((m) => !m.hidden && !m.deleted && groupOfMaterial(m) === g.id) }))
+          .filter((x) => x.ms.length)
+          .map(({ g, ms }) => (
+            <View key={g.id}>
+              <Label style={styles.groupLabel}>{bi(g.hi, g.en)}</Label>
+              {ms.map((m) => (
+                <MaterialStock
+                  key={m.id}
+                  m={m}
+                  stock={stock}
+                  rates={seeBuys ? rates : undefined}
+                  onOrder={onOrder[m.id]}
+                  onUse={write ? () => sheets.open({ kind: 'materialUse', materialId: m.id }) : undefined}
+                  onEdit={isAdmin ? () => sheets.open({ kind: 'material', material: m }) : undefined}
+                  onPhoto={isAdmin ? () => sheets.open({ kind: 'materialPhoto', material: m }) : undefined}
+                />
+              ))}
+            </View>
+          ))
       )}
-      {isAdmin && materials.some((m) => m.hidden) ? (
+      {isAdmin && materials.some((m) => m.hidden && !m.deleted) ? (
         <View style={[styles.hiddenRow, styles.gap]}>
           <Text style={type.small}>{bi('छिपे हुए:', 'Hidden:')}</Text>
-          {materials.filter((m) => m.hidden).map((m) => (
+          {materials.filter((m) => m.hidden && !m.deleted).map((m) => (
             <Chip key={m.id} tone="neutral" label={bi(m.nameHi, m.nameEn)} onPress={() => sheets.open({ kind: 'material', material: m })} />
           ))}
         </View>
@@ -146,7 +117,7 @@ export default function MaterialsScreen() {
           <Text style={[type.small, styles.spend]}>{bi(`इस महीने आया माल: ${rupeeShort(monthSpend)}`, `Delivered this month: ${rupeeShort(monthSpend)}`)}</Text>
           <View style={styles.chips}>
             <Chip tone={filter === 'all' ? 'ok' : 'neutral'} label={bi('सब', 'All')} onPress={() => setFilter('all')} />
-            {materials.map((m) => (
+            {materials.filter((m) => !m.deleted).map((m) => (
               <Chip key={m.id} tone={filter === m.id ? 'ok' : 'neutral'} label={bi(m.nameHi, m.nameEn)} onPress={() => setFilter(m.id)} />
             ))}
           </View>
@@ -256,7 +227,90 @@ function PurchaseRow({ p, name, onPress, action }: { p: Purchase; name: string; 
   );
 }
 
+/** One material: total, then each type with its subtotal, then each colour / size line, with buying rates. */
+function MaterialStock({ m, stock, rates, onOrder, onUse, onEdit, onPhoto }: { m: Material; stock: Record<string, number>; rates?: VariantRates; onOrder?: number; onUse?: () => void; onEdit?: () => void; onPhoto?: () => void }) {
+  const bi = useBi();
+  const u = bi(UNIT_TEXT[m.unit].hi, UNIT_TEXT[m.unit].en);
+  const q = (v?: string) => stock[stockKey(m.id, v)] ?? 0;
+  const lines = m.sizes?.length ? m.sizes : [];
+  const loose = q(undefined);
+  const total = lines.reduce((s, v) => s + q(v), 0) + loose;
+  const low = total <= m.lowAt;
+  const types = typesOf(m);
+  const rateText = (key: string) => {
+    const r = rates?.byKey[key];
+    return r ? bi(`औसत ₹${rateFmt(r.avg)}/${UNIT_TEXT[m.unit].hi} · पिछला ₹${rateFmt(r.last)}`, `avg ₹${rateFmt(r.avg)}/${UNIT_TEXT[m.unit].en} · last ₹${rateFmt(r.last)}`) : '';
+  };
+  const line = (label: string, v: string | undefined, indent: number) => {
+    const n = q(v);
+    const rt = rateText(stockKey(m.id, v));
+    return (
+      <Pressable key={label + (v ?? '')} onPress={onUse} disabled={!onUse} style={[styles.sub, { paddingLeft: 16 + indent }]}>
+        <View style={styles.flex}>
+          <Text style={type.body} numberOfLines={1}>{label}</Text>
+          {rt ? <Text style={type.small}>{rt}</Text> : null}
+        </View>
+        <Text style={[type.num, n <= 0 && { color: colors.mutedForeground }]}>{`${qtyText(n)} ${u}`}</Text>
+      </Pressable>
+    );
+  };
+  const typeTotal = (name: string) => lines.filter((v) => v === name || v.startsWith(`${name} · `)).reduce((s, v) => s + q(v), 0);
+  return (
+    <Card flush style={styles.matCard}>
+      <View style={styles.row}>
+        <Pressable disabled={!onPhoto} onPress={onPhoto} accessibilityRole={onPhoto ? 'button' : undefined} accessibilityLabel={bi(`${m.nameHi} की फ़ोटो`, `Photo of ${m.nameEn}`)}>
+          {m.photoId ? (
+            <ProductIcon photoId={m.photoId} width={52} height={40} radius={10} />
+          ) : (
+            <View style={[styles.icon, low && styles.iconLow]}>
+              <Icon name={onPhoto ? 'camera' : (m.icon as PhIconName)} size={20} color={low ? colors.destructive : colors.primary} />
+            </View>
+          )}
+        </Pressable>
+        <Pressable style={styles.rowMain} disabled={!onUse} onPress={onUse} accessibilityRole={onUse ? 'button' : undefined}>
+          <View style={styles.flex}>
+            <Text style={type.bodySemi} numberOfLines={1}>{bi(m.nameHi, m.nameEn)}</Text>
+            {rates?.byMaterial[m.id] ? <Text style={type.small}>{rateText(m.id + '*')}</Text> : null}
+            {onOrder ? <Text style={type.small}>{bi(`ऑर्डर पर ${qtyText(onOrder)} ${UNIT_TEXT[m.unit].hi}`, `${qtyText(onOrder)} ${UNIT_TEXT[m.unit].en} on order`)}</Text> : null}
+          </View>
+          {low ? <Chip tone="due" label={total <= 0 ? bi('ख़त्म', 'Out') : bi('कम', 'Low')} /> : null}
+          <View style={styles.right}>
+            <Text style={type.num}>{qtyText(total)}</Text>
+            <Text style={type.small}>{bi('कुल ', 'total ') + u}</Text>
+          </View>
+        </Pressable>
+        {onEdit ? (
+          <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel={`Edit ${m.nameEn}`} hitSlop={8} style={styles.edit}>
+            <Icon name="pencil-simple" size={18} color={colors.mutedForeground} />
+          </Pressable>
+        ) : null}
+      </View>
+      {types.length
+        ? types.map((t) => {
+            const mine = lines.filter((v) => v === t.name || v.startsWith(`${t.name} · `));
+            return (
+              <View key={t.name} style={styles.typeBlock}>
+                <View style={styles.typeRow}>
+                  <Text style={[type.bodySemi, styles.flex]}>{bi(`टाइप: ${t.name}`, `Type: ${t.name}`)}</Text>
+                  <Text style={type.num}>{`${qtyText(typeTotal(t.name))} ${u}`}</Text>
+                </View>
+                {mine.filter((v) => v !== t.name).map((v) => line(v.slice(t.name.length + 3), v, 16))}
+              </View>
+            );
+          })
+        : lines.map((v) => line(v, v, 0))}
+      {lines.length > 0 && loose ? line(bi('बिना टाइप/रंग (पुराना स्टॉक)', 'No type / colour (older stock)'), undefined, 0) : null}
+    </Card>
+  );
+}
+
+const rateFmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString('en-IN') : n.toFixed(2));
+
 const styles = StyleSheet.create({
+  matCard: { marginBottom: 10 },
+  sub: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingRight: 16, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
+  typeBlock: { borderTopWidth: 1, borderTopColor: colors.border },
+  typeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.muted },
   groupLabel: { marginTop: 14, marginBottom: 6 },
   edit: { width: 28, alignItems: 'center', justifyContent: 'center' },
   hiddenRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },

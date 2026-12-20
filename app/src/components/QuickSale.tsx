@@ -63,11 +63,12 @@ export function QuickSale({ bag, bags, productId, onDone }: { bag?: Bag; bags: B
       <Text style={[type.small, { color: geo ? colors.success : colors.mutedForeground }]}>
         {geo === undefined ? bi('जगह ढूँढ रहे हैं…', 'Finding location…') : geo ? bi(`📍 जगह सेव होगी (${geo.lat}, ${geo.lon})`, `📍 Location saved with the sale (${geo.lat}, ${geo.lon})`) : bi('जगह नहीं मिली (बिना जगह सेव होगा)', 'No location (saved without it)')}
       </Text>
+      {rate <= 0 ? <Text style={[type.small, { color: colors.destructive }]}>{bi('इस माल का रेट तय नहीं (रेट पेज पर डालें)', 'No price set for this product (set it on Prices)')}</Text> : null}
       <ErrorNote message={submit.error} />
       <Button
         hi={`बेचें ${groupIN(n)} पीस`}
         en={`Sell ${groupIN(n)} pcs`}
-        disabled={submit.busy || !settings || n <= 0 || !name.trim()}
+        disabled={submit.busy || !settings || n <= 0 || !name.trim() || rate <= 0}
         onPress={() =>
           submit.run(async () => {
             const id = await createBill(

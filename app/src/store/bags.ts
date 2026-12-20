@@ -27,6 +27,7 @@ import { ProductId, RejectReason, Vehicle } from './types';
 
 export type BagStatus = 'filled' | 'empty' | 'gone';
 export type BagLogKind =
+  | 'deleted'
   | 'pack'
   | 'topup'
   | 'unpack'

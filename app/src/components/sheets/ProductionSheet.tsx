@@ -14,6 +14,7 @@ import { Button, ErrorNote, Label } from '../ui';
 import { ProductionUse } from '../ProductionUse';
 import { prodUseOps, UsePlan } from '../../store/recipes';
 import { bumpMaterials, todayISO } from '../../store/materials';
+import { useMachines } from '../../store/machines';
 
 const MODES: { id: StockKind; label: string; perm: 'production' | 'stockAdd' }[] = [
   { id: 'production', label: 'उत्पादन · Production', perm: 'production' },
@@ -29,6 +30,14 @@ export function ProductionSheet({ onDone, mode, productId: fixed }: { onDone: ()
   const allowed = MODES.filter((m) => (m.id === 'rejection' ? can('production') || can('stockAdd') : can(m.perm)));
   const [kind, setKind] = useState<StockKind>(mode && allowed.some((m) => m.id === mode) ? mode : (allowed[0]?.id ?? 'production'));
   const [productId, setProductId] = useState<ProductId>(fixed ?? PRODUCTS[0]?.id ?? '');
+  const { active } = useMachines();
+  const [machineId, setMachineId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vpp-machine') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [qty, setQty] = useState('');
   const [reason, setReason] = useState<RejectReason>('breakage');
   const [forUid, setForUid] = useState(member?.id ?? '');
@@ -52,7 +61,7 @@ export function ProductionSheet({ onDone, mode, productId: fixed }: { onDone: ()
     const p = kind === 'production' ? plan : null;
     const product = productById(productId);
     const extra = p ? (mid: string, s: Record<string, unknown>) => prodUseOps(s, mid, { id: productId, name: `${product.nameHi} · ${product.nameEn}` }, amount, p) : undefined;
-    if (await submit.run(() => addStock({ productId, qty: amount, kind, reason, forUid: kind === 'production' ? forUid : undefined, note, extra }))) {
+    if (await submit.run(() => addStock({ productId, qty: amount, kind, reason, forUid: kind === 'production' ? forUid : undefined, note, extra, machine: kind === 'production' ? active.find((x) => x.id === machineId) : undefined }))) {
       if (p) bumpMaterials();
       onDone();
     }
@@ -90,6 +99,19 @@ export function ProductionSheet({ onDone, mode, productId: fixed }: { onDone: ()
           </View>
         </>
       )}
+      {kind === 'production' && active.length ? (
+        <ChoiceRow
+          label="मशीन · Machine"
+          value={machineId}
+          onChange={(v) => {
+            setMachineId(v);
+            try {
+              localStorage.setItem('vpp-machine', v);
+            } catch {}
+          }}
+          options={active.map((x) => ({ id: x.id, label: x.name }))}
+        />
+      ) : null}
       <TextField
         label="मात्रा · Quantity"
         value={qty}

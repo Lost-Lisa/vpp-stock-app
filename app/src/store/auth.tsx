@@ -2,7 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { APP_SCHEMA, HALF_CUTOFF_HOUR } from '../config/firebase';
 import { AppError, AuthInfo, liveBackend as backend, cleanUsername, errorText, SERVER_TIME } from '../lib/backend';
-import { BUILTIN_GROUPS, BUILTIN_PRODUCTS, DEFAULT_PARTNERS, GROUPS } from './catalog';
+import { BUILTIN_GROUPS, BUILTIN_PRODUCTS, DEFAULT_PARTNERS, GROUPS, PERM_FALLBACK } from './catalog';
 import { runMigrations, topUpCatalog } from './migrations';
 import { AppMeta, Member, PermKey } from './types';
 
@@ -122,7 +122,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [isAdmin, meta]);
 
   const can = useCallback(
-    (p: PermKey) => phase === 'in' && !!member && (member.role === 'admin' || member.perms?.[p] === true),
+    (p: PermKey) => {
+      if (phase !== 'in' || !member) return false;
+      if (member.role === 'admin') return true;
+      const v = member.perms?.[p];
+      if (v !== undefined) return v === true;
+      return PERM_FALLBACK[p]?.(member.perms ?? {}) ?? false;
+    },
     [phase, member],
   );
 

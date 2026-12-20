@@ -9,6 +9,7 @@ import { Card, Chip, FadeIn, Hairline, Label, Skeleton } from '../components/ui'
 import { groupIN, rupee } from '../lib/format';
 import { MoneyBucket, StockBucket, sumMap } from '../store/aggregates';
 import { useAuth } from '../store/auth';
+import { Performance, PerfKind } from '../components/Performance';
 import { colourById, groupOf, productById, productGroupById, visibleGroups } from '../store/catalog';
 import { Grain, useStore } from '../store/store';
 import { ProductId } from '../store/types';
@@ -16,13 +17,17 @@ import { colors, type } from '../theme/tokens';
 import { VIVID } from '../theme/design';
 import { VividReports } from '../components/vivid/VividReports';
 
-type Kind = 'production' | 'sales' | 'payments' | 'expenses';
+type Kind = 'production' | 'sales' | 'payments' | 'expenses' | PerfKind;
 const KINDS: { id: Kind; hi: string; en: string; money: boolean }[] = [
   { id: 'production', hi: 'उत्पादन', en: 'Production', money: false },
   { id: 'sales', hi: 'बिक्री', en: 'Sales', money: true },
   { id: 'payments', hi: 'भुगतान', en: 'Payments', money: true },
   { id: 'expenses', hi: 'खर्च', en: 'Expenses', money: true },
+  { id: 'prodPerf', hi: 'उत्पादन: मशीन और लोग', en: 'Production performance', money: false },
+  { id: 'salesPerf', hi: 'बिक्री प्रदर्शन', en: 'Sales performance', money: true },
+  { id: 'vendors', hi: 'ग्राहक: भुगतान और बकाया', en: 'Vendor payments & dues', money: true },
 ];
+const isPerf = (k: Kind): k is PerfKind => k === 'prodPerf' || k === 'salesPerf' || k === 'vendors';
 const GRAINS: { id: Grain; label: string }[] = [
   { id: 'daily', label: 'दैनिक · Daily' },
   { id: 'weekly', label: 'साप्ताहिक · Weekly' },
@@ -104,9 +109,10 @@ function ReportsScreen() {
   useEffect(() => {
     if (params.kind && params.kind !== kind && allowed.some((k) => k.id === params.kind)) setKind(params.kind as Kind);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.kind]);
+  }, [params.kind, money]);
 
   useEffect(() => {
+    if (isPerf(kind)) return;
     let alive = true;
     setDocs(null);
     setError('');
@@ -145,6 +151,9 @@ function ReportsScreen() {
           <Chip key={x.id} label={`${x.hi} · ${x.en}`} tone={x.id === kind ? 'ok' : 'neutral'} selected={x.id === kind} onPress={() => { setKind(x.id); router.setParams({ kind: x.id, ...(params.detail ? { detail: params.detail } : {}) }); }} />
         ))}
       </ScrollView>
+      {isPerf(kind) ? <Performance kind={kind} /> : null}
+      {!isPerf(kind) ? (
+      <>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.gap]}>
         {GRAINS.map((g) => (
           <Chip key={g.id} label={g.label} tone={g.id === grain ? 'ok' : 'neutral'} selected={g.id === grain} onPress={() => setGrain(g.id)} />
@@ -231,6 +240,8 @@ function ReportsScreen() {
       ) : null}
       {kind === 'production' && product !== 'all' ? <Text style={[type.small, styles.gap]}>{product.startsWith('g:') ? productGroupById(product.slice(2))?.nameEn : productById(product).nameEn}</Text> : null}
       {kind === 'production' && product === 'all' && docs ? <GroupTotals docs={docs} /> : null}
+      </>
+      ) : null}
     </Screen>
   );
 }

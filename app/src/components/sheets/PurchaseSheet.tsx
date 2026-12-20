@@ -8,6 +8,7 @@ import { useSubmit } from '../../lib/useSubmit';
 import { commitMaterials, MatUnit, purchaseOps, qtyText, todayISO, UNIT_TEXT, useMaterials, usePurchases, useStamp } from '../../store/materials';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { Text } from '../Text';
+import { VariantPicker } from '../VariantPicker';
 import { Button, ErrorNote } from '../ui';
 import { colors, type } from '../../theme/tokens';
 
@@ -58,7 +59,7 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
   const save = async () => {
     const e: Record<string, string | undefined> = {};
     if (!(q > 0)) e.qty = 'मात्रा लिखें · Enter the quantity';
-    if (m.sizes?.length && !size) e.size = 'साइज़ चुनें · Pick a size';
+    if (m.sizes?.length && !m.sizes.includes(size)) e.size = 'टाइप / रंग / साइज़ चुनें · Pick the type, colour and size';
     if (!supplier.trim()) e.supplier = 'सप्लायर का नाम · Enter the supplier';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) e.day = 'तारीख YYYY-MM-DD · Date as YYYY-MM-DD';
     setErrors(e);
@@ -69,8 +70,8 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
 
   return (
     <>
-      <SelectField label="सामान · Material" value={mid} onChange={pickMaterial} options={materials.filter((m) => !m.hidden).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
-      {m.sizes?.length ? <ChoiceRow label="साइज़ · Size" value={size} onChange={setSize} options={m.sizes.map((s) => ({ id: s, label: s }))} /> : null}
+      <SelectField label="सामान · Material" value={mid} onChange={pickMaterial} options={materials.filter((m) => !m.hidden && !m.deleted).map((x) => ({ value: x.id, label: bi(x.nameHi, x.nameEn) }))} />
+      <VariantPicker material={m} value={size} onChange={setSize} />
       {errors.size ? <Text style={styles.err}>{errors.size}</Text> : null}
       {units.length > 1 ? <ChoiceRow label="किसमें खरीदा · Bought in" value={unit} onChange={setUnit} options={units.map((u) => ({ id: u, label: bi(UNIT_TEXT[u].hi, UNIT_TEXT[u].en) }))} /> : null}
       <TextField label={`मात्रा · Quantity (${UNIT_TEXT[unit].en})`} value={qty} onChangeText={setQty} keyboardType="decimal-pad" error={errors.qty} placeholder={unit === 'bag' ? '200' : unit === 'L' ? '500' : '25'} />

@@ -111,7 +111,7 @@ function CustomerCard({ sales }: { sales: Sale[] }) {
       </View>
       <ErrorNote message={submit.error} />
       <View style={[styles.orderFoot, styles.wrapRow]}>
-        {canWrite && !allOut
+        {can('deliver') && !allOut
           ? sales
               .filter((s) => deliveredOf(s) < s.qty)
               .slice(0, 3)
@@ -767,7 +767,8 @@ function Ledger() {
 
 export default function SalesScreen() {
   const { data } = useStore();
-  const canWrite = useAuth().can('sales');
+  const { can } = useAuth();
+  const canWrite = can('sales');
   const now = useNow();
   const today = salesToday(data, now);
 
@@ -799,7 +800,7 @@ export default function SalesScreen() {
         clubbed(today.orders).map((g) => <CustomerCard key={g[0].customerId + g[0].id} sales={g} />)
       )}
 
-      {canWrite ? (
+      {canWrite && (VIVID || can('billing')) ? (
         <View style={styles.section}>
           {VIVID ? <AddSaleForm /> : <BillForm />}
         </View>

@@ -34,8 +34,16 @@ export interface Material {
   unit: MatUnit;
   /** other units it can be bought in: 1 of `unit` here = `factor` of the base unit */
   buyUnits?: { unit: MatUnit; factor: number }[];
-  /** sizes with their own stock (steel bar mm, aggregate grade) */
+  /** stock lines: every type × colour × size, e.g. "Virgin · Red" (built from the three lists below when any is set) */
   sizes?: string[];
+  /** type / quality: Virgin, Medium, Low */
+  qualities?: string[];
+  /** colours, e.g. Red, Blue */
+  colours?: string[];
+  /** plain sizes as the admin typed them (before combining) */
+  rawSizes?: string[];
+  /** types (Virgin, Medium, Low…), each with its own colours and sizes/grades */
+  types?: MatType[];
   /** below this, flagged "Low" (base unit) */
   lowAt: number;
   icon: string;
@@ -46,6 +54,15 @@ export interface Material {
   group?: MatGroup;
   /** hidden from pickers and the stock list (history keeps the name) */
   hidden?: boolean;
+  /** deleted by the admin: gone from every list (old records keep the name) */
+  deleted?: boolean;
+}
+
+/** One type of a material and the options it comes in. Stock line = "Type · Colour · Size". */
+export interface MatType {
+  name: string;
+  colours?: string[];
+  sizes?: string[];
 }
 
 export type MatGroup = 'granules' | 'colour' | 'packing' | 'consumables' | 'other';
@@ -60,8 +77,37 @@ const DEFAULT_GROUP: Record<string, MatGroup> = { pp: 'granules', hdpe: 'granule
 export const groupOfMaterial = (m: Material): MatGroup => m.group ?? DEFAULT_GROUP[m.id] ?? 'other';
 /** Quality grades kept as their own stock lines (like sizes). */
 export const QUALITIES = ['Virgin', 'Medium', 'Low'];
+
+/** Type, colour and size are kept apart; each mix gets its own stock line ("Virgin · Red · 3 mm"). */
+const combine = (lists: string[][]) => lists.filter((l) => l.length).reduce<string[]>((acc, l) => (acc.length ? acc.flatMap((a) => l.map((x) => `${a} · ${x}`)) : [...l]), []);
+
+/** The types of a material, also for materials saved the older way (one quality list for all). */
+export function typesOf(m: Material): MatType[] {
+  if (m.types?.length) return m.types;
+  if (m.qualities?.length) return m.qualities.map((name) => ({ name, colours: m.colours, sizes: m.rawSizes }));
+  return [];
+}
+
+/** Stock line text from its parts. */
+export const variantOf = (parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
+
+export function withVariants(m: Material): Material {
+  if (m.types?.length) {
+    const sizes = m.types.flatMap((t) => combine([[t.name], t.colours ?? [], t.sizes ?? []]));
+    return { ...m, qualities: m.types.map((t) => t.name), rawSizes: [], sizes: sizes.slice(0, 120) };
+  }
+  // older saves kept the quality names inside sizes
+  const legacyQ = (m.sizes ?? []).filter((s) => QUALITIES.includes(s));
+  const qualities = m.qualities ?? (legacyQ.length ? legacyQ : undefined);
+  const raw = (m.qualities || m.colours ? m.sizes : (m.sizes ?? []).filter((s) => !QUALITIES.includes(s))) ?? [];
+  const taken = new Set([...(qualities ?? []), ...(m.colours ?? [])]);
+  const lists = [qualities ?? [], m.colours ?? [], raw.filter((s) => !taken.has(s))].filter((l) => l.length);
+  if (!lists.length) return { ...m, qualities, rawSizes: [], sizes: undefined };
+  const combos = lists.reduce<string[]>((acc, l) => (acc.length ? acc.flatMap((a) => l.map((x) => `${a} · ${x}`)) : [...l]), []);
+  return { ...m, qualities, rawSizes: raw, sizes: combos.slice(0, 60) };
+}
 /** Admin changes to any material (built-in or added), kept in meta/materials.edits. */
-export type MaterialEdit = Partial<Pick<Material, 'nameHi' | 'nameEn' | 'group' | 'hidden' | 'lowAt' | 'sizes'>>;
+export type MaterialEdit = Partial<Pick<Material, 'nameHi' | 'nameEn' | 'group' | 'hidden' | 'deleted' | 'lowAt' | 'sizes' | 'qualities' | 'colours' | 'types'>>;
 
 export const BUILTIN_MATERIALS: Material[] = [
   { id: 'pp', nameHi: 'PP दाना', nameEn: 'PP granules', unit: 'kg', buyUnits: [{ unit: 'bag', factor: 25 }, { unit: 'ton', factor: 1000 }], lowAt: 250, icon: 'package' },
@@ -73,7 +119,7 @@ export const BUILTIN_MATERIALS: Material[] = [
     nameEn: 'Masterbatch (colour)',
     unit: 'kg',
     buyUnits: [{ unit: 'bag', factor: 25 }],
-    sizes: ['Red', 'Blue', 'Green', 'Yellow', 'Pink', 'White', 'Black'],
+    colours: ['Red', 'Blue', 'Green', 'Yellow', 'Pink', 'White', 'Black'],
     lowAt: 5,
     icon: 'drop',
   },
@@ -189,11 +235,11 @@ export function useMaterials() {
     };
   }, [key]);
   const materials = useMemo(
-    () => [...BUILTIN_MATERIALS, ...custom].map((m) => ({ ...m, ...edits[m.id], ...(photos[m.id] ? { photoId: photos[m.id] } : {}) })),
+    () => [...BUILTIN_MATERIALS, ...custom].map((m) => withVariants({ ...m, ...edits[m.id], ...(photos[m.id] ? { photoId: photos[m.id] } : {}) })),
     [custom, photos, edits],
   );
   /** for pickers: hidden ones left out */
-  const active = useMemo(() => materials.filter((m) => !m.hidden), [materials]);
+  const active = useMemo(() => materials.filter((m) => !m.hidden && !m.deleted), [materials]);
   return { materials, active, stock, custom, edits };
 }
 
@@ -237,6 +283,40 @@ export function useMaterialRates(enabled: boolean) {
     const out: Record<string, number> = {};
     for (const [k, v] of Object.entries(sum)) if (v.q > 0) out[k] = v.rs / v.q;
     return out;
+  }, [recent]);
+}
+
+export interface VariantRates {
+  /** ₹ per base unit, by stock key; `<materialId>*` = all lines of the material together */
+  byKey: Record<string, { avg: number; last: number; on: string }>;
+  byMaterial: Record<string, boolean>;
+}
+
+/** Buying rates from delivered purchases: weighted average and the latest, per stock line and per material. */
+export function useVariantRates(enabled: boolean): VariantRates {
+  const { recent } = usePurchases(enabled);
+  return useMemo(() => {
+    const acc: Record<string, { rs: number; q: number; last: number; on: string }> = {};
+    const add = (k: string, p: Purchase) => {
+      const a = (acc[k] ??= { rs: 0, q: 0, last: 0, on: '' });
+      a.rs += p.total;
+      a.q += p.baseQty;
+      const day = p.deliveredOn ?? p.orderedOn ?? '';
+      if (day >= a.on) [a.last, a.on] = [p.total / p.baseQty, day];
+    };
+    for (const p of recent ?? []) {
+      if (p.status !== 'delivered' || !(p.baseQty > 0)) continue;
+      add(stockKey(p.materialId, p.size), p);
+      add(`${p.materialId}*`, p);
+    }
+    const byKey: VariantRates['byKey'] = {};
+    const byMaterial: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(acc)) {
+      if (!(v.q > 0)) continue;
+      byKey[k] = { avg: v.rs / v.q, last: v.last, on: v.on };
+      if (k.endsWith('*')) byMaterial[k.slice(0, -1)] = true;
+    }
+    return { byKey, byMaterial };
   }, [recent]);
 }
 
@@ -360,6 +440,8 @@ export function stockLines(materials: Material[], stock: Record<string, number>)
   return materials.flatMap((m) => {
     if (!m.sizes?.length) return [{ m, size: undefined as string | undefined, qty: stock[m.id] ?? 0 }];
     const held = m.sizes.map((size) => ({ m, size: size as string | undefined, qty: stock[stockKey(m.id, size)] ?? 0 })).filter((l) => l.qty !== 0);
+    // stock entered before type/colour was set stays visible on its own line
+    if (stock[m.id]) held.unshift({ m, size: undefined, qty: stock[m.id] });
     return held.length ? held : [{ m, size: undefined as string | undefined, qty: 0 }];
   });
 }

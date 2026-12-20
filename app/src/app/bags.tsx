@@ -17,12 +17,13 @@ import { Button, Card, Chip, EmptyNote, ErrorNote, FadeIn, Label, SkeletonCard }
 import { dataAttr } from '../components/WebPolish';
 import { BRAND } from '../config/brand';
 import { backend } from '../lib/backend';
+import { bumpMaterials } from '../store/materials';
 import { printDoc } from '../lib/printDoc';
 import { groupIN, parseAmount } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
-import { Bag, bagCode, baggedBy, bagId, BagLogKind, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
+import { Bag, bagCode, baggedBy, bagId, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
 import { colourById, groupOf, productById, visibleGroups } from '../store/catalog';
 import { useOpenSales } from '../store/orders';
 import { stockOf } from '../store/selectors';
@@ -48,7 +49,7 @@ export default function BagsScreen() {
   const [open, setOpen] = useState<number | undefined>(params.bag ? parseBagNo(params.bag) : undefined);
   const [print, setPrint] = useState<number[] | undefined>(undefined);
   const [tab, setTab] = useState<'bags' | 'reserved' | 'history'>('bags');
-  const write = can('production') || can('stockAdd') || can('sales');
+  const write = can('bags');
   const list = useMemo(() => bags ?? [], [bags]);
   const bagged = useMemo(() => baggedBy(list), [list]);
   const looseOf = (pid: ProductId) => Math.max(0, stockOf(data, pid) - (bagged[pid] ?? 0));
@@ -439,6 +440,7 @@ const LOG_TEXT: Record<BagLogKind, { hi: string; en: string; sign: string }> = {
   sale: { hi: 'बिक्री', en: 'Sale', sign: '−' },
   reject: { hi: 'रिजेक्ट', en: 'Rejected', sign: '−' },
   empty: { hi: 'खाली किया', en: 'Emptied', sign: '−' },
+  deleted: { hi: 'बैग हटाया (एडमिन)', en: 'Bag deleted (admin)', sign: '' },
   gone: { hi: 'पूरा बैग ग्राहक को', en: 'Whole bag to customer', sign: '−' },
   lock: { hi: 'ग्राहक के लिए रखा', en: 'Reserved for customer', sign: '' },
   unlock: { hi: 'रखा हटाया (वापस स्टॉक)', en: 'Released to stock', sign: '' },
@@ -448,13 +450,26 @@ const LOG_TEXT: Record<BagLogKind, { hi: string; en: string; sign: string }> = {
 
 function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag: Bag; bags: Bag[]; loose: number; write: boolean; onClose: () => void; onPrint: () => void; onOpen: (no: number) => void }) {
   const bi = useBi();
-  const { can } = useAuth();
+  const { can, isAdmin } = useAuth();
+  const [sureDel, setSureDel] = useState(false);
+  // admin only: the tag goes away; pieces inside stay in stock as loose, bags inside a container come out
+  const removeBag = () =>
+    submit.run(async () => {
+      const a = actions.actor();
+      await backend.commit([
+        { kind: 'delete', col: 'bags', id: bag.id },
+        ...bags.filter((k) => k.inside === bag.no).map((k) => ({ kind: 'update' as const, col: 'bags', id: k.id, data: { inside: null } })),
+        historyOp(a, bag.no, { kind: 'deleted', qty: bag.qty, productId: bag.productId, customer: bag.lockedFor?.customer, note: bag.qty ? `${bag.qty} pcs → loose` : undefined }),
+      ]);
+      bumpMaterials();
+      onClose();
+    });
   const actions = useBagActions();
   const submit = useSubmit();
   const sales = useOpenSales(can('sales'));
   const p = bag.productId ? productById(bag.productId) : undefined;
   const hex = hexOf(bag.productId);
-  const [act, setAct] = useState<Action>(can('sales') ? (bag.lockedFor ? 'sale' : 'quick') : 'loose');
+  const [act, setAct] = useState<Action>(can('billing') && !bag.lockedFor ? 'quick' : can('deliver') ? 'sale' : 'loose');
   const [qty, setQty] = useState('');
   const [saleId, setSaleId] = useState('');
   const [vehicle, setVehicle] = useState<Vehicle>('self');
@@ -469,8 +484,8 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
   const left = sale ? sale.qty - deliveredOf(sale) : 0;
   const n = Math.round(parseAmount(qty));
   const actionsList: { id: Action; label: string }[] = [
-    ...(can('sales') && !lock ? [{ id: 'quick' as Action, label: bi('तुरंत बिक्री', 'Quick sale') }] : []),
-    ...(can('sales') ? [{ id: 'sale' as Action, label: bi('बिक्री के लिए', 'For a sale') }] : []),
+    ...(can('billing') && !lock ? [{ id: 'quick' as Action, label: bi('तुरंत बिक्री', 'Quick sale') }] : []),
+    ...(can('deliver') ? [{ id: 'sale' as Action, label: bi('बिक्री के लिए', 'For a sale') }] : []),
     { id: 'loose', label: bi('खुले में', 'To loose') },
     { id: 'move', label: bi('दूसरे बैग में', 'To another bag') },
     ...(can('production') || can('stockAdd') ? [{ id: 'reject' as Action, label: bi('रिजेक्ट', 'Reject') }] : []),
@@ -511,6 +526,16 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
         </View>
         <View style={styles.actions}>
           <Button variant="secondary" hi="टैग छापें" en="Print tag" onPress={onPrint} style={styles.flex} />
+          {isAdmin ? (
+            <Button
+              variant={sureDel ? 'danger' : 'secondary'}
+              hi={sureDel ? 'पक्का? हटाएँ' : 'बैग हटाएँ'}
+              en={sureDel ? 'Sure? Delete' : 'Delete bag'}
+              disabled={submit.busy}
+              onPress={() => (sureDel ? removeBag() : setSureDel(true))}
+              style={styles.flex}
+            />
+          ) : null}
         </View>
       </Card>
 

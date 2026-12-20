@@ -116,7 +116,7 @@ export interface StoreApi {
   clearSyncError: () => void;
   refresh: () => Promise<void>;
   /** extra: more writes saved together with the entry (raw material use), given its id and stamp */
-  addStock: (i: { productId: ProductId; qty: number; kind: StockKind; reason?: RejectReason; forUid?: string; note?: string; extra?: (movementId: string, stamp: Record<string, unknown>) => Op[] }) => Promise<void>;
+  addStock: (i: { productId: ProductId; qty: number; kind: StockKind; reason?: RejectReason; forUid?: string; note?: string; machine?: { id: string; name: string }; extra?: (movementId: string, stamp: Record<string, unknown>) => Op[] }) => Promise<void>;
   addSale: (i: SaleInput) => Promise<void>;
   addDelivery: (i: DeliveryInput) => Promise<void>;
   addPayment: (i: { customer: string; amount: number; mode: PayMode }) => Promise<void>;
@@ -527,6 +527,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             forName: i.kind === 'production' ? (forMember?.name ?? s.byName) : undefined,
             reason: out ? (i.reason ?? 'other') : undefined,
             note: i.note?.trim() || undefined,
+            machineId: i.kind === 'production' ? i.machine?.id : undefined,
+            machineName: i.kind === 'production' ? i.machine?.name : undefined,
           },
         },
         { kind: 'inc', col: 'meta', id: 'stock', path: ['stock', i.productId], by: out ? -i.qty : i.qty },

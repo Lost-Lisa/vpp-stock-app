@@ -213,7 +213,9 @@ export interface PriceList {
 export type PermKey =
   | 'production' | 'stockAdd' | 'sales' | 'payments' | 'expenses' | 'seeMoney' | 'enterForOthers' | 'settle' | 'setPrices'
   // raw material purchases & use
-  | 'materials';
+  | 'materials'
+  // finer access (unset = follows the older permission it came from, see PERM_FALLBACK)
+  | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports';
 export type Perms = Partial<Record<PermKey, boolean>>;
 export type GroupId = 'owner' | 'manager' | 'sales' | 'worker' | 'viewer' | 'custom';
 export type MemberStatus = 'pending' | 'active' | 'disabled';

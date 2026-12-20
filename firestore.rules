@@ -114,11 +114,17 @@ service cloud.firestore {
       allow create, update: if admin() && d().keys().hasOnly(['offDays', 'updatedAt']) && d().offDays is list && d().offDays.size() <= 7;
       allow delete: if false;
     }
+    // machines production is made on (picked on each production entry)
+    match /settings/machines {
+      allow read: if active();
+      allow create, update: if admin() && d().keys().hasOnly(['list', 'updatedAt']) && d().list is list && d().list.size() <= 40;
+      allow delete: if false;
+    }
     // firm details printed on bills (GSTIN, bank, terms)
     match /settings/billing {
       allow read: if active();
       allow create, update: if admin()
-        && d().keys().hasOnly(['firmName', 'gstin', 'stateCode', 'address', 'phone', 'email', 'hsn', 'gstRate', 'prefix', 'bankName', 'bankAccount', 'bankIfsc', 'bankBranch', 'upi', 'terms', 'updatedAt'])
+        && d().keys().hasOnly(['firmName', 'gstin', 'stateCode', 'address', 'phone', 'email', 'hsn', 'gstRate', 'prefix', 'bankName', 'bankAccount', 'bankIfsc', 'bankBranch', 'upi', 'terms', 'creditDays', 'updatedAt'])
         && d().gstRate is number && d().gstRate >= 0 && d().gstRate <= 28
         && d().prefix is string && d().prefix.size() <= 8;
       allow delete: if false;
@@ -227,7 +233,7 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/movements/$(id));
       allow update: if admin() && changed().hasOnly(['lines', 'edits', 'reversed', 'editedAt'])
         && d().lines is list && d().edits is list && d().edits.size() <= 30;
-      allow delete: if false;
+      allow delete: if admin();
     }
     match /drivers/{id} {
       allow read: if active();
