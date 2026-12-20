@@ -20,6 +20,9 @@ export interface SupplierPayment {
   note?: string;
   proofId?: string;
   proofStatus: 'attached' | 'pending';
+  /** missing = approved; a turned-down payment does not count against the supplier */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   at: string;
   byName?: string;
 }
@@ -36,7 +39,8 @@ export interface SupplierBalance {
 
 export function useSupplierPayments(enabled: boolean) {
   const bump = useBump();
-  const { info, member } = useAuth();
+  const { info, member, can } = useAuth();
+  const approver = can('approve') || can('apStock');
   const [d, setD] = useState<{ pays: SupplierPayment[]; buys: Purchase[] } | undefined>(undefined);
   useEffect(() => {
     if (!enabled) return;
@@ -52,10 +56,10 @@ export function useSupplierPayments(enabled: boolean) {
   const balances: SupplierBalance[] | undefined = d
     ? [...new Set([...d.buys.filter((b) => b.status !== 'cancelled').map((b) => b.supplier.trim()), ...d.pays.map((p) => p.supplier)])]
         .map((s) => {
-          const mine = d.buys.filter((b) => b.supplier.trim() === s && b.status !== 'cancelled');
+          const mine = d.buys.filter((b) => b.supplier.trim() === s && b.status !== 'cancelled' && b.approval !== 'rejected');
           const delivered = mine.filter((b) => b.status === 'delivered').reduce((x, b) => x + b.total, 0);
           const onOrder = mine.filter((b) => b.status === 'ordered').reduce((x, b) => x + b.total, 0);
-          const pays = d.pays.filter((p) => p.supplier === s);
+          const pays = d.pays.filter((p) => p.supplier === s && p.approval !== 'rejected');
           const paid = pays.reduce((x, p) => x + p.amount, 0);
           return { supplier: s, phone: mine.find((b) => b.supplierPhone)?.supplierPhone, delivered, onOrder, paid, balance: delivered - paid, pending: pays.filter((p) => p.proofStatus === 'pending').length };
         })
@@ -84,6 +88,7 @@ export function useSupplierPayments(enabled: boolean) {
             note: clean(p.note, 200),
             proofId: p.proof ? id : undefined,
             proofStatus: p.proof ? 'attached' : 'pending',
+            approval: approver ? 'approved' : 'pending',
             at,
             byUid: info?.uid ?? '',
             byName: member?.name ?? '',
@@ -94,7 +99,7 @@ export function useSupplierPayments(enabled: boolean) {
       ]);
       bumpMaterials();
     },
-    [info, member],
+    [info, member, approver],
   );
 
   /** add the slip photo to a payment saved without one */

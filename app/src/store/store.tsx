@@ -9,6 +9,7 @@ import { AppError, backend, Doc, liveBackend, Op, QueryOpts, SERVER_TIME, Where 
 import { DataEnv, setEnv, useEnv } from '../lib/env';
 import { savePhoto } from '../lib/productPhoto';
 import { newId } from '../lib/format';
+import { pendingProduction } from './pending';
 import { MoneyBucket, moneyAgg, StockBucket, stockAgg } from './aggregates';
 import { todayKey, useAuth } from './auth';
 import { batchOf, BUILTIN_PRODUCTS, groupOf, productById, resolveGroups, setCatalog } from './catalog';
@@ -490,6 +491,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const stockNow = (pid: ProductId) => dataRef.current.totals.stock[pid] ?? 0;
+  /** stock that may leave: production still under approval is counted in stock but cannot be sold yet */
+  const sellable = async (pid: ProductId) => stockNow(pid) - ((await pendingProduction())[pid] ?? 0);
   const noStock = (pid: ProductId) => new AppError('stock', `स्टॉक में सिर्फ़ ${stockNow(pid)} · Only ${stockNow(pid)} in stock`);
   const driverInfo = (id?: string) => {
     const d = id ? dataRef.current.drivers.find((x) => x.id === id) : undefined;
@@ -532,7 +535,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             machineId: i.kind === 'production' ? i.machine?.id : undefined,
             machineName: i.kind === 'production' ? i.machine?.name : undefined,
             // an approver's own entry needs no second look
-            approval: i.kind === 'production' ? (can('approve') ? 'approved' : 'pending') : undefined,
+            approval: i.kind === 'production' ? (can('approve') || can('apProduction') ? 'approved' : 'pending') : undefined,
           },
         },
         { kind: 'inc', col: 'meta', id: 'stock', path: ['stock', i.productId], by: out ? -i.qty : i.qty },
@@ -547,7 +550,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addSale = useCallback<StoreApi['addSale']>(
     async (i) => {
       if (i.deliverNow > i.qty) throw new AppError('qty', 'ऑर्डर से ज़्यादा नहीं भेज सकते · Cannot load more than ordered');
-      if (i.deliverNow > stockNow(i.productId)) throw noStock(i.productId);
+      // without sales approval the sale waits and nothing leaves yet
+      const saleOk = can('approve') || can('apSales');
+      if (!saleOk) i = { ...i, deliverNow: 0 };
+      if (i.deliverNow > (await sellable(i.productId))) throw noStock(i.productId);
       const s = stamp();
       const name = i.customer.trim();
       const cid = customerId(name);
@@ -566,6 +572,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ...s, customerId: cid, customer: name, productId: i.productId, qty: i.qty, rate: i.rate,
             goodsTotal, deliveryFee, total, received, deliveredQty: i.deliverNow,
             vehicle: i.vehicle, trips: i.trips, status: statusFor(i.qty, i.deliverNow), ...driverInfo(i.driverId),
+            approval: saleOk ? 'approved' : 'pending',
             updatedAt: SERVER_TIME,
           },
         },
@@ -602,11 +609,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (i) => {
       const sale = dataRef.current.sales.find((x) => x.id === i.saleId) ?? ((await backend.getDoc('sales', i.saleId)) as unknown as Sale | null);
       if (!sale) throw new AppError('not-found', 'ऑर्डर नहीं मिला · Order not found');
+      if (sale.approval === 'pending') throw new AppError('approval', 'यह बिक्री मंज़ूरी के लिए है · This sale is under approval: goods leave after approval');
       const done = deliveredOf(sale);
       const left = sale.qty - done;
       if (i.qty <= 0) throw new AppError('qty', 'मात्रा लिखें · Enter a quantity');
       if (i.qty > left) throw new AppError('qty', `सिर्फ़ ${left} बाकी · Only ${left} left on this order`);
-      if (i.qty > stockNow(sale.productId)) throw noStock(sale.productId);
+      if (i.qty > (await sellable(sale.productId))) throw noStock(sale.productId);
       const s = stamp();
       const nowDelivered = done + i.qty;
       await commit([

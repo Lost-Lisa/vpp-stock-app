@@ -48,6 +48,9 @@ export const TRIAL_RESULTS: { id: TrialResult; hi: string; en: string }[] = [
 ];
 
 export interface Trial {
+  /** missing = approved; a booking waits for a trial approver before it can start */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   id: string;
   mouldId: string;
   mouldNo: number;
@@ -85,6 +88,9 @@ export interface Trial {
 }
 
 export interface TrialInvoice {
+  /** missing = approved; an invoice waits for a trial approver before printing / payments */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   id: string;
   no: string;
   party: string;
@@ -153,7 +159,8 @@ export function useModules() {
 
 export function useTrials(enabled: boolean) {
   const bump = useBump();
-  const { info, member } = useAuth();
+  const { info, member, can } = useAuth();
+  const approver = can('approve') || can('apTrials');
   const [d, setD] = useState<{ moulds: Mould[]; trials: Trial[]; invoices: TrialInvoice[] } | undefined>(undefined);
   useEffect(() => {
     if (!enabled) return;
@@ -190,7 +197,7 @@ export function useTrials(enabled: boolean) {
   const bookTrial = (t: Omit<Trial, 'id' | 'at' | 'byName' | 'status' | 'round'>) => {
     const round = (d?.trials ?? []).filter((x) => x.mouldId === t.mouldId && x.status !== 'cancelled').length;
     return run([
-      { kind: 'set', col: 'trials', id: newId(), data: { ...t, round, status: 'booked', ...stamp() } },
+      { kind: 'set', col: 'trials', id: newId(), data: { ...t, round, status: 'booked', approval: approver ? 'approved' : 'pending', ...stamp() } },
       { kind: 'update', col: 'moulds', id: t.mouldId, data: { status: 'trial', updatedAt: SERVER_TIME } },
     ]);
   };
@@ -229,7 +236,7 @@ export function useTrials(enabled: boolean) {
     const id = newId();
     const phone = d?.moulds.find((m) => m.party === party && m.partyPhone)?.partyPhone;
     return run([
-      { kind: 'set', col: 'trialInvoices', id, data: { no, party, partyPhone: phone, trialIds: trials.map((t) => t.id), lines, subtotal, gstRate, gst, total: subtotal + gst, paid: 0, payments: [], ...stamp() } },
+      { kind: 'set', col: 'trialInvoices', id, data: { no, party, partyPhone: phone, trialIds: trials.map((t) => t.id), lines, subtotal, gstRate, gst, total: subtotal + gst, paid: 0, payments: [], approval: approver ? 'approved' : 'pending', ...stamp() } },
       ...trials.map((t): Op => ({ kind: 'update', col: 'trials', id: t.id, data: { invoiceId: id, invoiceNo: no, updatedAt: SERVER_TIME } })),
     ]).then(() => id);
   };
@@ -244,5 +251,14 @@ export function useTrials(enabled: boolean) {
       },
     ]);
 
-  return { data: d, saveMould, bookTrial, updateTrial, makeInvoice, addInvoicePayment };
+  /** trial approver: a turned-down booking is cancelled; a turned-down invoice frees its trials to be billed again */
+  const decideTrial = (t: Trial, ok: boolean) =>
+    run([{ kind: 'update', col: 'trials', id: t.id, data: { approval: ok ? 'approved' : 'rejected', approvedBy: member?.name ?? '', ...(ok ? {} : { status: 'cancelled' }), updatedAt: SERVER_TIME } }]);
+  const decideInvoice = (inv: TrialInvoice, ok: boolean) =>
+    run([
+      { kind: 'update', col: 'trialInvoices', id: inv.id, data: { approval: ok ? 'approved' : 'rejected', approvedBy: member?.name ?? '', updatedAt: SERVER_TIME } },
+      ...(ok ? [] : inv.trialIds.map((id): Op => ({ kind: 'update', col: 'trials', id, data: { invoiceId: null, invoiceNo: null, updatedAt: SERVER_TIME } }))),
+    ]);
+
+  return { data: d, saveMould, bookTrial, updateTrial, makeInvoice, addInvoicePayment, decideTrial, decideInvoice };
 }

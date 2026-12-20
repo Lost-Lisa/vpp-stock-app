@@ -130,7 +130,7 @@ export default function MaterialsScreen() {
               open.map((p, i) => (
                 <View key={p.id}>
                   {i > 0 ? <Hairline inset /> : null}
-                  <PurchaseRow p={p} name={nameOf(p.materialId)} onPress={write ? () => sheets.open({ kind: 'receive', purchase: p }) : undefined} action={write ? bi('आ गया?', 'Arrived?') : undefined} />
+                  <PurchaseRow p={p} name={nameOf(p.materialId)} onPress={write && p.approval !== 'pending' ? () => sheets.open({ kind: 'receive', purchase: p }) : undefined} action={write && p.approval !== 'pending' ? bi('आ गया?', 'Arrived?') : undefined} />
                 </View>
               ))
             )}
@@ -228,7 +228,11 @@ function PurchaseRow({ p, name, onPress, action }: { p: Purchase; name: string; 
   const bi = useBi();
   const u = UNIT_TEXT[p.unit];
   const status =
-    p.status === 'delivered' ? bi(`आया ${p.deliveredOn ?? ''}`, `Delivered ${p.deliveredOn ?? ''}`) : p.status === 'cancelled' ? bi('रद्द', 'Cancelled') : bi(`ऑर्डर ${p.orderedOn}`, `Ordered ${p.orderedOn}`);
+    p.approval === 'pending'
+      ? bi('⏳ मंज़ूरी बाकी', '⏳ Under approval')
+      : p.approval === 'rejected'
+        ? bi('नामंज़ूर', 'Turned down')
+        : p.status === 'delivered' ? bi(`आया ${p.deliveredOn ?? ''}`, `Delivered ${p.deliveredOn ?? ''}`) : p.status === 'cancelled' ? bi('रद्द', 'Cancelled') : bi(`ऑर्डर ${p.orderedOn}`, `Ordered ${p.orderedOn}`);
   const short = p.status === 'delivered' && p.deliveredQty !== undefined && p.deliveredQty < p.baseQty - 1e-9;
   return (
     <View style={styles.prow}>

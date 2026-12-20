@@ -401,7 +401,8 @@ function BillForm() {
   const [payRef, setPayRef] = useState('');
   const [payProof, setPayProof] = useState<string | null>(null);
   const { nameOf } = useAreas();
-  const [now, setNow] = useState(true);
+  const saleOk = can('approve') || can('apSales');
+  const [now, setNow] = useState(saleOk);
   const [fee, setFee] = useState('');
   const [received, setReceived] = useState('');
   const [vehicle, setVehicle] = useState<Vehicle>('tempo');
@@ -416,7 +417,7 @@ function BillForm() {
     let alive = true;
     backend.getDoc('orders', params.order).then(async (d) => {
       const o = d as unknown as Order | null;
-      if (!alive || !o || o.status !== 'open') return;
+      if (!alive || !o || o.status !== 'open' || o.approval === 'pending') return;
       setOrder(o);
       setCustomer(o.customer);
       setPhone(o.phone ?? '');
@@ -503,10 +504,14 @@ function BillForm() {
           <Chip tone={kind === 'b2b' ? 'ok' : 'neutral'} selected={kind === 'b2b'} label={bi('B2B · दुकानदार (GST ऊपर से)', 'B2B · trader (GST extra)')} onPress={() => setKind('b2b')} />
           <Chip tone={kind === 'b2c' ? 'ok' : 'neutral'} selected={kind === 'b2c'} label={bi('B2C · ग्राहक (GST शामिल)', 'B2C · consumer (GST incl.)')} onPress={() => setKind('b2c')} />
         </View>
-        <View style={styles.vehicleChips}>
-          <Chip tone={now ? 'ok' : 'neutral'} selected={now} label={bi('माल अभी जा रहा है (बैग अपने-आप)', 'Goods leave now (bags auto-picked)')} onPress={() => setNow(true)} />
-          <Chip tone={!now ? 'ok' : 'neutral'} selected={!now} label={bi('माल बाद में', 'Deliver later')} onPress={() => setNow(false)} />
-        </View>
+        {saleOk ? (
+          <View style={styles.vehicleChips}>
+            <Chip tone={now ? 'ok' : 'neutral'} selected={now} label={bi('माल अभी जा रहा है (बैग अपने-आप)', 'Goods leave now (bags auto-picked)')} onPress={() => setNow(true)} />
+            <Chip tone={!now ? 'ok' : 'neutral'} selected={!now} label={bi('माल बाद में', 'Deliver later')} onPress={() => setNow(false)} />
+          </View>
+        ) : (
+          <Text style={[type.small, { color: colors.warning }]}>{bi('⏳ यह बिल मंज़ूरी के लिए जाएगा; मंज़ूरी के बाद माल भेजें', '⏳ This bill goes for approval; goods leave after a sales approver approves it')}</Text>
+        )}
 
         {step === 'cart' ? (
           <>

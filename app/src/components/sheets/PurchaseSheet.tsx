@@ -11,12 +11,14 @@ import { Text } from '../Text';
 import { VariantPicker } from '../VariantPicker';
 import { Button, ErrorNote } from '../ui';
 import { colors, type } from '../../theme/tokens';
+import { useAuth } from '../../store/auth';
 
 export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onDone: () => void }) {
   const bi = useBi();
   const { materials } = useMaterials();
   const { recent } = usePurchases(true);
   const stamp = useStamp();
+  const { can } = useAuth();
   const submit = useSubmit();
   const [mid, setMid] = useState(materialId ?? 'pp');
   const m = materials.find((x) => x.id === mid) ?? materials[0];
@@ -64,7 +66,7 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) e.day = 'तारीख YYYY-MM-DD · Date as YYYY-MM-DD';
     setErrors(e);
     if (Object.values(e).some(Boolean)) return;
-    const ops = purchaseOps(stamp(), { material: m, size: size || undefined, qty: q, unit, rate: r, supplier, supplierPhone, delivered: status === 'delivered', orderedOn: day, truckNo, driverName, driverPhone, note });
+    const ops = purchaseOps(stamp(), { approved: can('approve') || can('apStock'), material: m, size: size || undefined, qty: q, unit, rate: r, supplier, supplierPhone, delivered: status === 'delivered', orderedOn: day, truckNo, driverName, driverPhone, note });
     if (await submit.run(() => commitMaterials(ops))) onDone();
   };
 

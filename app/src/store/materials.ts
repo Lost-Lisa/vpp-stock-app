@@ -145,6 +145,9 @@ export type PurchaseStatus = 'ordered' | 'delivered' | 'cancelled';
 
 export interface Purchase {
   id: string;
+  /** missing = approved; pending = waits for a stock-order approver before it is ordered / received */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   materialId: string;
   materialName: string;
   size?: string;
@@ -352,6 +355,8 @@ export async function commitMaterials(ops: Op[]) {
 export const stockInc = (key: string, by: number): Op => ({ kind: 'inc', col: 'meta', id: 'materialStock', path: ['stock', key], by: round3(by) });
 
 export interface PurchaseInput {
+  /** made by a stock-order approver: no approval needed */
+  approved?: boolean;
   material: Material;
   size?: string;
   qty: number;
@@ -380,9 +385,12 @@ export function purchaseOps(s: Record<string, unknown>, i: PurchaseInput): Op[] 
     rate: i.rate,
     total: Math.round(i.qty * i.rate),
     supplier: i.supplier.trim(),
-    status: i.delivered ? 'delivered' : 'ordered',
+    status: i.delivered && i.approved ? 'delivered' : 'ordered',
     orderedOn: i.orderedOn,
+    approval: i.approved ? 'approved' : 'pending',
   };
+  // waiting for approval: it stays an order (no stock) until approved and marked arrived
+  if (!i.approved) i = { ...i, delivered: false };
   if (i.size) data.size = i.size;
   if (i.supplierPhone?.trim()) data.supplierPhone = i.supplierPhone.trim();
   if (i.note?.trim()) data.note = i.note.trim();

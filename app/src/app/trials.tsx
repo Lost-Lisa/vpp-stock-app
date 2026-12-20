@@ -357,9 +357,10 @@ function TrialCard({ t, open, onToggle, api }: { t: Trial; open: boolean; onTogg
       {open ? (
         <>
           <Text style={[type.small, styles.gapS]}>{`Machine ${rupee(c.machine)} (${trialHours(t).toFixed(1)} h × ₹${t.ratePerHour}) · material ${rupee(c.material)} · setup/delivery/other ${rupee(c.extra)}`}</Text>
+          {t.approval === 'pending' ? <Text style={[type.bodySemi, { color: colors.warning }]}>{bi('⏳ बुकिंग मंज़ूरी के लिए · मंज़ूरी के बाद शुरू होगा', '⏳ Booking under approval · can start after approval')}</Text> : null}
           {t.status === 'booked' ? (
             <View style={[styles.chips, styles.gapS]}>
-              <Button hi="ट्रायल शुरू" en="Start trial" disabled={submit.busy} onPress={() => submit.run(() => api.updateTrial(t, { status: 'running', startedAt: new Date().toISOString() }))} />
+              <Button hi="ट्रायल शुरू" en="Start trial" disabled={submit.busy || t.approval === 'pending'} onPress={() => submit.run(() => api.updateTrial(t, { status: 'running', startedAt: new Date().toISOString() }))} />
               <Button variant="secondary" hi="रद्द करें" en="Cancel booking" disabled={submit.busy} onPress={() => submit.run(() => api.updateTrial(t, { status: 'cancelled' }))} />
             </View>
           ) : null}
@@ -472,7 +473,10 @@ function Invoices({ api }: { api: Api }) {
               <Chip tone={inv.paid >= inv.total ? 'ok' : inv.paid > 0 ? 'pending' : 'due'} label={inv.paid >= inv.total ? bi('पूरा मिला', 'Paid') : bi(`बाकी ${rupee(inv.total - inv.paid)}`, `Due ${rupee(inv.total - inv.paid)}`)} />
             </View>
           </View>
-          <View style={[styles.chips, styles.gapS]}>
+          {inv.approval === 'pending' || inv.approval === 'rejected' ? (
+            <Text style={[type.bodySemi, { color: colors.warning }]}>{inv.approval === 'pending' ? bi('⏳ बिल मंज़ूरी के लिए · छापना और भुगतान मंज़ूरी के बाद', '⏳ Invoice under approval · print and payments after approval') : bi('बिल नामंज़ूर', 'Invoice turned down')}</Text>
+          ) : null}
+          <View style={[styles.chips, styles.gapS, (inv.approval === 'pending' || inv.approval === 'rejected') && { display: 'none' }]}>
             {Platform.OS === 'web' && settings ? <Chip label={bi('बिल छापें', 'Print invoice')} onPress={() => printInvoice(inv, settings, brand.logo)} /> : null}
             {inv.paid < inv.total ? <Chip label={bi('भुगतान जोड़ें', 'Add payment')} onPress={() => setPay({ id: inv.id, amount: String(inv.total - inv.paid), mode: 'upi', ref: '' })} /> : null}
           </View>

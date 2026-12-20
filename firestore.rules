@@ -16,9 +16,18 @@ service cloud.firestore {
     function can(p) { return active() && (me().role == 'admin' || me().perms.get(p, false) == true); }
     function seeSales() { return can('seeMoney') || can('sales') || can('payments'); }
     function seeExpenses() { return can('seeMoney') || can('expenses') || can('settle'); }
-    function stockWriter() { return can('production') || can('stockAdd') || can('sales') || can('approve'); }
+    function stockWriter() { return can('production') || can('stockAdd') || can('sales') || can('approve') || can('apProduction') || can('apOrders') || can('apSales'); }
     function moneyWriter() { return can('sales') || can('payments') || can('expenses'); }
     function d() { return request.resource.data; }
+    // approvals: "All approvals" or the kind's own approver permission
+    function appr(k) { return can('approve') || can(k); }
+    // a new record either waits for approval or is made by an approver of that kind
+    function waitsOr(k) { return d().get('approval', 'approved') == 'pending' || appr(k); }
+    // only an approver changes the approval field (anyone may set it back to pending)
+    function approvalKept(k) { return !changed().hasAny(['approval']) || d().approval == 'pending' || appr(k); }
+    function decided(k) {
+      return appr(k) && resource.data.get('approval', '') == 'pending' && d().approval in ['approved', 'rejected'];
+    }
     function changed() { return d().diff(resource.data).affectedKeys(); }
     function setupRunning() {
       return signedIn() && !exists(metaDoc('app')) && existsAfter(metaDoc('app'))
@@ -41,7 +50,7 @@ service cloud.firestore {
       allow read: if active();
       allow create: if setupRunning() || admin();
       allow update: if admin()
-        || ((can('production') || can('stockAdd') || can('sales') || can('approve')) && changed().hasOnly(['stock']));
+        || ((can('production') || can('stockAdd') || can('sales') || can('approve') || can('apProduction')) && changed().hasOnly(['stock']));
     }
     match /meta/partnerTotals {
       allow read: if seeExpenses();
@@ -202,11 +211,15 @@ service cloud.firestore {
         && short(d().materialId, 40) && posNum(d().qty) && posNum(d().baseQty) && amount(d().rate) && amount(d().total)
         && short(d().supplier, 80) && d().supplier.size() > 0
         && d().status in ['ordered', 'delivered'] && short(d().orderedOn, 10)
+        && waitsOr('apStock') && (d().get('approval', 'approved') != 'pending' || d().status == 'ordered')
         && (!('truckNo' in d()) || short(d().truckNo, 16))
         && (!('driverName' in d()) || short(d().driverName, 40))
         && (!('note' in d()) || short(d().note, 120));
       // only an open order changes, and only to delivered/cancelled with delivery details
-      allow update: if can('materials') && resource.data.status == 'ordered'
+      // a stock-order approver approves, or turns it down (cancelled)
+      allow update: if decided('apStock') && changed().hasOnly(['approval', 'approvedBy', 'approvedAt', 'status'])
+        && (d().status == resource.data.status || (d().approval == 'rejected' && d().status == 'cancelled'));
+      allow update: if can('materials') && resource.data.status == 'ordered' && resource.data.get('approval', 'approved') != 'pending'
         && d().status in ['delivered', 'cancelled']
         && changed().hasOnly(['status', 'deliveredOn', 'deliveredQty', 'deliveredBy', 'truckNo', 'driverName', 'driverPhone', 'updatedAt'])
         && (!('deliveredQty' in d()) || posNum(d().deliveredQty))
@@ -275,15 +288,14 @@ service cloud.firestore {
     match /movements/{id} {
       allow read: if active();
       allow create: if stamped() && posInt(d().qty)
-        && (d().get('approval', 'pending') == 'pending' || (d().approval == 'approved' && can('approve'))) && (
+        && (d().get('approval', 'pending') == 'pending' || (d().approval == 'approved' && appr('apProduction'))) && (
           (d().type == 'production' && can('production')
             && (d().forUid == uid() || can('enterForOthers')))
           || (d().type == 'stock-add' && can('stockAdd'))
           || (d().type == 'rejection' && (can('stockAdd') || can('production')))
           || (d().type == 'sale' && can('sales') && existsAfter(/databases/$(database)/documents/sales/$(d().refId))));
       // an approver approves or turns down a production entry once
-      allow update: if can('approve') && resource.data.type == 'production' && resource.data.get('approval', '') == 'pending'
-        && d().approval in ['approved', 'rejected'] && changed().hasOnly(['approval', 'approvedBy', 'approvedAt']);
+      allow update: if decided('apProduction') && resource.data.type == 'production' && changed().hasOnly(['approval', 'approvedBy', 'approvedAt']);
       allow delete: if admin();
     }
 
@@ -301,10 +313,14 @@ service cloud.firestore {
       allow read: if seeSales();
       allow create: if can('sales') && stamped() && posInt(d().qty) && amount(d().total) && amount(d().received)
         && d().received <= d().total && d().status in ['pending', 'partial', 'delivered']
-        && (!('deliveredQty' in d()) || (d().deliveredQty >= 0 && d().deliveredQty <= d().qty));
+        && (!('deliveredQty' in d()) || (d().deliveredQty >= 0 && d().deliveredQty <= d().qty))
+        // a sale waiting for approval sends nothing yet
+        && waitsOr('apSales') && (d().get('approval', 'approved') != 'pending' || d().get('deliveredQty', 0) == 0);
       // only delivery progress may change; delivered can never exceed ordered or go down
-      allow update: if can('sales')
-        && changed().hasOnly(['status', 'statusAt', 'statusBy', 'challanNo', 'deliveredQty', 'driverId', 'driver', 'driverPhone', 'updatedAt', 'finished', 'finishedAt', 'finishedBy'])
+      allow update: if (can('sales') || appr('apSales'))
+        && changed().hasOnly(['status', 'statusAt', 'statusBy', 'challanNo', 'deliveredQty', 'driverId', 'driver', 'driverPhone', 'updatedAt', 'finished', 'finishedAt', 'finishedBy', 'approval', 'approvedBy', 'approvedAt'])
+        && approvalKept('apSales')
+        && (d().get('deliveredQty', 0) == resource.data.get('deliveredQty', 0) || d().get('approval', 'approved') == 'approved')
         && (!('finished' in d()) || d().finished is bool)
         && d().status in ['pending', 'partial', 'delivered', 'transit']
         && (!('deliveredQty' in d()) || (d().deliveredQty <= d().qty && d().deliveredQty >= resource.data.get('deliveredQty', 0)));
@@ -314,16 +330,18 @@ service cloud.firestore {
     function orderLines(x) { return x is list && x.size() >= 1 && x.size() <= 20; }
     match /orders/{id} {
       allow read: if seeSales();
-      allow create: if can('sales') && stamped() && d().status == 'open' && orderLines(d().lines)
+      allow create: if can('sales') && stamped() && d().status == 'open' && orderLines(d().lines) && waitsOr('apOrders')
         && d().customer is string && d().customer.size() >= 1 && d().customer.size() <= 80
         && amount(d().deliveryFee) && d().no is string && d().no.size() <= 20;
       // only an open order changes; once confirmed or cancelled it is history
       // cancelling needs an approver; others can only ask (cancelRequest)
-      allow update: if (can('sales') || can('approve')) && resource.data.status == 'open'
-        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'updatedAt'])
+      allow update: if (can('sales') || appr('apOrders')) && resource.data.status == 'open'
+        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt'])
         && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee)
-        && (d().status != 'cancelled' || can('approve'))
-        && (can('sales') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'updatedAt']));
+        && (d().status != 'cancelled' || appr('apOrders'))
+        && (d().status != 'confirmed' || d().get('approval', 'approved') == 'approved')
+        && approvalKept('apOrders')
+        && (can('sales') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt']));
       allow delete: if admin();
     }
     // bags (containers with a printed number): a layer over product stock; the doc id is the number,
@@ -357,8 +375,9 @@ service cloud.firestore {
       allow create: if can('sales') && stamped() && d().key is int && id == 'inv-' + string(d().key)
         && d().no is string && d().type in ['b2b', 'b2c'] && d().lines is list && d().lines.size() > 0 && d().lines.size() <= 40
         && amount(d().total) && amount(d().received) && d().received <= d().total
-        && d().gstRate is number && d().gstRate >= 0 && d().gstRate <= 28;
-      allow update: if false;
+        && d().gstRate is number && d().gstRate >= 0 && d().gstRate <= 28 && waitsOr('apSales');
+      // a sales approver approves or turns down a waiting bill, once
+      allow update: if decided('apSales') && changed().hasOnly(['approval', 'approvedBy', 'approvedAt']);
       allow delete: if admin();
     }
     match /bags/{id} {
@@ -370,7 +389,8 @@ service cloud.firestore {
     }
     match /deliveries/{id} {
       allow read: if seeSales();
-      allow create: if can('sales') && stamped() && posInt(d().qty) && existsAfter(/databases/$(database)/documents/sales/$(d().saleId));
+      allow create: if can('sales') && stamped() && posInt(d().qty) && existsAfter(/databases/$(database)/documents/sales/$(d().saleId))
+        && getAfter(/databases/$(database)/documents/sales/$(d().saleId)).data.get('approval', 'approved') == 'approved';
       allow update: if false;
       allow delete: if admin();
     }
@@ -391,7 +411,8 @@ service cloud.firestore {
     match /supplierPayments/{id} {
       allow read: if can('materials') || can('seeMoney');
       allow create: if (can('materials') || can('payments')) && stamped() && amount(d().amount) && d().amount > 0
-        && short(d().supplier, 80) && d().supplier.size() > 0 && d().proofStatus in ['attached', 'pending'];
+        && short(d().supplier, 80) && d().supplier.size() > 0 && d().proofStatus in ['attached', 'pending'] && waitsOr('apStock');
+      allow update: if decided('apStock') && changed().hasOnly(['approval', 'approvedBy', 'approvedAt']);
       allow update: if (can('materials') || can('payments')) && resource.data.proofStatus == 'pending'
         && d().diff(resource.data).affectedKeys().hasOnly(['proofId', 'proofStatus', 'updatedAt']) && d().proofStatus == 'attached';
       allow delete: if admin();
@@ -411,7 +432,7 @@ service cloud.firestore {
       allow read: if seeSales();
       allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0
         && d().status == 'pending' && d().holderUid is string && short(d().purpose, 20);
-      allow update: if can('approve') && resource.data.status == 'pending' && d().status in ['approved', 'rejected']
+      allow update: if appr('apAmount') && resource.data.status == 'pending' && d().status in ['approved', 'rejected']
         && d().diff(resource.data).affectedKeys().hasOnly(['status', 'decidedByName', 'decidedAt']);
       allow delete: if admin();
     }
@@ -440,13 +461,19 @@ service cloud.firestore {
     }
     match /trials/{id} {
       allow read: if can('trials');
-      allow create, update: if can('trials') && d().ratePerHour is number && d().ratePerHour >= 0 && d().plannedHours is number;
+      allow create: if can('trials') && d().ratePerHour is number && d().ratePerHour >= 0 && d().plannedHours is number && waitsOr('apTrials');
+      // a booking under approval cannot start; only a trial approver decides
+      allow update: if (can('trials') || appr('apTrials')) && d().ratePerHour is number && d().ratePerHour >= 0 && d().plannedHours is number
+        && approvalKept('apTrials')
+        && (d().status != 'running' || d().get('approval', 'approved') == 'approved');
       allow delete: if admin();
     }
     match /trialInvoices/{id} {
       allow read: if can('trials');
-      allow create: if can('trials') && d().total is number && d().total >= 0 && d().paid == 0;
-      allow update: if can('trials') && d().total == resource.data.total && d().paid is number && d().paid >= resource.data.paid;
+      allow create: if can('trials') && d().total is number && d().total >= 0 && d().paid == 0 && waitsOr('apTrials');
+      allow update: if (can('trials') || appr('apTrials')) && d().total == resource.data.total && d().paid is number && d().paid >= resource.data.paid
+        && approvalKept('apTrials')
+        && (d().paid == resource.data.paid || d().get('approval', 'approved') == 'approved');
       allow delete: if admin();
     }
     match /expenses/{id} {

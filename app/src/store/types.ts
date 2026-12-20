@@ -114,6 +114,8 @@ export type SaleStatus = 'pending' | 'partial' | 'delivered' | 'transit';
 
 export interface Sale extends Stamp {
   id: string;
+  /** a bill by someone without sales approval waits; no goods leave until approved (missing = approved) */
+  approval?: 'pending' | 'approved' | 'rejected';
   customerId: string;
   customer: string;
   productId: ProductId;
@@ -263,9 +265,9 @@ export type PermKey =
   // raw material purchases & use
   | 'materials'
   // finer access (unset = follows the older permission it came from, see PERM_FALLBACK)
-  | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports' | 'trials' | 'approve';
+  | 'orders' | 'bags' | 'billing' | 'deliver' | 'recipes' | 'reports' | 'trials' | 'approve' | 'apProduction' | 'apOrders' | 'apSales' | 'apAmount' | 'apStock' | 'apTrials';
 export type Perms = Partial<Record<PermKey, boolean>>;
-export type GroupId = 'owner' | 'manager' | 'approver' | 'sales' | 'worker' | 'viewer' | 'custom';
+export type GroupId = 'owner' | 'manager' | 'approver' | 'approverProd' | 'approverSales' | 'sales' | 'worker' | 'viewer' | 'custom';
 export type MemberStatus = 'pending' | 'active' | 'disabled';
 
 export interface Member {

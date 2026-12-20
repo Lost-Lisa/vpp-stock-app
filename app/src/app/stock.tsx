@@ -17,6 +17,7 @@ import { Button, Card, Chip, EmptyNote, FadeIn } from '../components/ui';
 import { groupIN, timeLabel } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { bagTagNo, useBags } from '../store/bags';
+import { usePendingProduction } from '../store/approvals';
 import { batchOf, colourById, halfLabel, PRODUCTS, productById, REJECT_REASONS, visibleGroups } from '../store/catalog';
 import { isLow, movementsFor, stockOf, todayFlow } from '../store/selectors';
 import { useNow, useStore } from '../store/store';
@@ -88,7 +89,7 @@ function BagLine({ productId, qty }: { productId: ProductId; qty: number }) {
   );
 }
 
-function ColourDetail({ productId }: { productId: ProductId }) {
+function ColourDetail({ productId, waiting }: { productId: ProductId; waiting: number }) {
   const { data } = useStore();
   const now = useNow();
   const product = productById(productId);
@@ -113,6 +114,9 @@ function ColourDetail({ productId }: { productId: ProductId }) {
           <Text style={type.small}>{product.unit}</Text>
         </View>
       </View>
+      {waiting > 0 ? (
+        <Text style={[type.bodySemi, { color: colors.warning }]}>{`⏳ ${groupIN(waiting)} मंज़ूरी बाकी (अभी बिक नहीं सकता) · ${groupIN(waiting)} under approval, not sellable yet · ${groupIN(Math.max(0, qty - waiting))} ready`}</Text>
+      ) : null}
       <StockMeter productId={productId} qty={qty} />
       {flow.produced || flow.sold || flow.rejected || flow.added ? (
         <View style={styles.statRow}>
@@ -168,17 +172,23 @@ function Swatch({ p, qty, on, onPress }: { p: Product; qty: number; on: boolean;
 }
 
 /** A group (e.g. Mug 1L): total, colour picker, and the chosen colour's stock — or all colours. */
-function GroupCard({ group, products, delay, onlyLow }: { group: ProductGroup; products: Product[]; delay: number; onlyLow: boolean }) {
+function GroupCard({ group, products: allInGroup, delay, onlyLow, waiting }: { group: ProductGroup; products: Product[]; delay: number; onlyLow: boolean; waiting: Record<string, number> }) {
   const bi = useBi();
   const { data } = useStore();
   const [sel, setSel] = useState<ProductId | 'all'>('all');
+  // each batch (Virgin, Medium …) is its own line of colours: pick one, so the same colour never shows twice
+  const batches = group.batches.filter((b) => allInGroup.some((p) => batchOf(p).id === b.id));
+  const [bid, setBid] = useState(batches[0]?.id ?? '');
+  const batch = batches.find((b) => b.id === bid) ?? batches[0];
+  const products = batches.length > 1 && batch ? allInGroup.filter((p) => batchOf(p).id === batch.id) : allInGroup;
   const shown = onlyLow ? products.filter((p) => isLow(data, p.id)) : products;
   const total = products.reduce((s, p) => s + stockOf(data, p.id), 0);
   const low = products.filter((p) => isLow(data, p.id)).length;
   const selected = sel === 'all' ? undefined : products.find((p) => p.id === sel);
   const artColour = selected?.colour ?? shown[0]?.colour ?? products[0]?.colour;
   const max = Math.max(1, ...shown.map((p) => stockOf(data, p.id)));
-  const batches = group.batches.filter((b) => products.some((p) => batchOf(p).id === b.id));
+  const groupTotal = allInGroup.reduce((s, p) => s + stockOf(data, p.id), 0);
+  const waitingHere = products.reduce((s, p) => s + (waiting[p.id] ?? 0), 0);
   return (
     <FadeIn delay={delay}>
       <Card style={styles.groupCard}>
@@ -189,14 +199,24 @@ function GroupCard({ group, products, delay, onlyLow }: { group: ProductGroup; p
             </FadeIn>
           </View>
           <View style={styles.flex}>
-            <Text style={type.eyebrow}>{`${products.length} रंग · ${products.length} colours`}</Text>
-            <Text style={[type.h2, styles.groupName]}>{group.nameHi}</Text>
-            <Text style={type.small}>{group.nameEn}</Text>
+            <Text style={type.eyebrow}>{batches.length > 1 ? bi(`${batches.length} बैच · कुल ${groupIN(groupTotal)}`, `${batches.length} batches · total ${groupIN(groupTotal)}`) : `${products.length} रंग · ${products.length} colours`}</Text>
+            <Text style={[type.h2, styles.groupName]}>{batches.length > 1 && batch ? `${group.nameHi} ${batch.nameHi || batch.name}` : group.nameHi}</Text>
+            <Text style={type.small}>{batches.length > 1 && batch ? `${group.nameEn} ${batch.name}` : group.nameEn}</Text>
             <View style={styles.tagRow}>
-              {batches.map((b) => (
-                <QualityTag key={b.id} quality={b.quality} label={b.name} />
-              ))}
+              {batches.length > 1 ? (
+                batches.map((b) => {
+                  const q = allInGroup.filter((p) => batchOf(p).id === b.id).reduce((s, p) => s + stockOf(data, p.id), 0);
+                  return (
+                    <Pressable key={b.id} onPress={() => { setBid(b.id); setSel('all'); }} accessibilityRole="button" accessibilityState={{ selected: b.id === batch?.id }} style={[styles.batchTab, b.id === batch?.id && styles.batchTabOn]}>
+                      <QualityTag quality={b.quality} label={`${b.name} · ${groupIN(q)}`} />
+                    </Pressable>
+                  );
+                })
+              ) : batches[0] ? (
+                <QualityTag quality={batches[0].quality} label={batches[0].name} />
+              ) : null}
             </View>
+            {waitingHere > 0 ? <Text style={[type.chip, { color: colors.warning }]}>{bi(`⏳ ${groupIN(waitingHere)} मंज़ूरी बाकी`, `⏳ ${groupIN(waitingHere)} under approval`)}</Text> : null}
           </View>
           <View style={styles.right}>
             <Text style={styles.groupQty}>{groupIN(selected ? stockOf(data, selected.id) : total)}</Text>
@@ -222,7 +242,7 @@ function GroupCard({ group, products, delay, onlyLow }: { group: ProductGroup; p
 
         {selected ? (
           <FadeIn key={selected.id}>
-            <ColourDetail productId={selected.id} />
+            <ColourDetail productId={selected.id} waiting={waiting[selected.id] ?? 0} />
           </FadeIn>
         ) : (
           <View style={styles.bars}>
@@ -238,6 +258,7 @@ function GroupCard({ group, products, delay, onlyLow }: { group: ProductGroup; p
                     <View style={[styles.barFill, { width: `${Math.max(3, Math.round((q / max) * 100))}%`, backgroundColor: c?.hex ?? colors.primary }]} />
                   </View>
                   <Text style={[type.num, styles.barNum, st !== 'ok' && { color: st === 'out' ? colors.destructive : colors.warning }]}>{groupIN(q)}</Text>
+                  {waiting[p.id] ? <Text style={[type.chip, { color: colors.warning }]}>{`⏳${groupIN(waiting[p.id])}`}</Text> : null}
                 </Pressable>
               );
             })}
@@ -254,6 +275,7 @@ export default function Stock() {
 }
 
 function StockScreen() {
+  const waiting = usePendingProduction();
   const { data } = useStore();
   void data.catalog; // re-render when the product list changes
   const groups = visibleGroups();
@@ -298,7 +320,7 @@ function StockScreen() {
           <EmptyNote hi="कोई उत्पाद नहीं" en="Nothing here" />
         </Card>
       ) : (
-        shown.map((g, i) => <GroupCard key={g.group.id} group={g.group} products={g.products} delay={60 * i} onlyLow={filter === 'low'} />)
+        shown.map((g, i) => <GroupCard key={g.group.id} group={g.group} products={g.products} delay={60 * i} onlyLow={filter === 'low'} waiting={waiting} />)
       )}
       <Text style={[type.small, styles.footnote]}>
         स्टॉक = उत्पादन + जोड़ा − बिक्री − रिजेक्ट · रंग चुनें, फिर स्टॉक जोड़ें या रिजेक्ट करें
@@ -308,6 +330,8 @@ function StockScreen() {
 }
 
 const styles = StyleSheet.create({
+  batchTab: { borderRadius: 999, borderWidth: 2, borderColor: 'transparent' },
+  batchTabOn: { borderColor: colors.primary },
   bagLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 12, borderRadius: radius.md, backgroundColor: colors.muted },
   flex: { flex: 1, minWidth: 0 },
   right: { alignItems: 'flex-end' },

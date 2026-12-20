@@ -613,7 +613,8 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
     });
   const actions = useBagActions();
   const submit = useSubmit();
-  const sales = useOpenSales(can('sales'));
+  // a sale under approval cannot take goods yet
+  const sales = useOpenSales(can('sales'))?.filter((x) => x.approval !== 'pending' && x.approval !== 'rejected');
   const p = bag.productId ? productById(bag.productId) : undefined;
   const hex = hexOf(bag.productId);
   const [act, setAct] = useState<Action>(can('billing') && !bag.lockedFor ? 'quick' : can('deliver') ? 'sale' : 'loose');

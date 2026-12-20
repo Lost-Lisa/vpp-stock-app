@@ -287,7 +287,13 @@ export const PERM_LIST: { id: PermKey; hi: string; en: string }[] = [
   { id: 'recipes', hi: 'कच्चा माल प्रति उत्पाद बदलना', en: 'Edit raw material per product' },
   { id: 'reports', hi: 'रिपोर्ट देखना', en: 'See reports' },
   { id: 'trials', hi: 'मोल्ड ट्रायल', en: 'Mould trials' },
-  { id: 'approve', hi: 'मंज़ूरी देना (उत्पादन, ऑर्डर रद्द, नकद ख़र्च)', en: 'Approvals (production, order cancel, cash spending)' },
+  { id: 'approve', hi: 'सब मंज़ूरियाँ', en: 'All approvals' },
+  { id: 'apProduction', hi: 'उत्पादन मंज़ूरी', en: 'Approve production' },
+  { id: 'apOrders', hi: 'ऑर्डर मंज़ूरी (नया / रद्द)', en: 'Approve orders (new / cancel)' },
+  { id: 'apSales', hi: 'बिक्री मंज़ूरी (माल जाने से पहले)', en: 'Approve sales (before goods leave)' },
+  { id: 'apAmount', hi: 'रकम मंज़ूरी (नकद ख़र्च)', en: 'Approve amounts (cash spending)' },
+  { id: 'apStock', hi: 'कच्चा माल ऑर्डर / सप्लायर भुगतान मंज़ूरी', en: 'Approve stock orders (raw material, supplier pay)' },
+  { id: 'apTrials', hi: 'ट्रायल मंज़ूरी (बुकिंग, बिल)', en: 'Approve trials (booking, invoice)' },
 ];
 
 /** New permissions nobody has set yet follow the older one they were split from, so nothing changes until the admin decides. */
@@ -305,7 +311,9 @@ const MANAGER: Perms = { ...ALL, setPrices: false };
 export const GROUPS: { id: GroupId; hi: string; en: string; perms: Perms }[] = [
   { id: 'owner', hi: 'मालिक', en: 'Owner', perms: ALL },
   { id: 'manager', hi: 'मैनेजर', en: 'Manager', perms: MANAGER },
-  { id: 'approver', hi: 'मंज़ूरी देने वाला', en: 'Approver', perms: { approve: true, seeMoney: true, orders: true, reports: true } },
+  { id: 'approver', hi: 'मंज़ूरी देने वाला (सब)', en: 'Approver (all)', perms: { approve: true, sales: true, seeMoney: true, orders: true, materials: true, trials: true, reports: true } },
+  { id: 'approverProd', hi: 'उत्पादन व माल मंज़ूरी', en: 'Production approver', perms: { apProduction: true, apStock: true, apTrials: true, materials: true, trials: true, reports: true } },
+  { id: 'approverSales', hi: 'बिक्री व रकम मंज़ूरी', en: 'Sales approver', perms: { apSales: true, apOrders: true, apAmount: true, sales: true, seeMoney: true, orders: true, reports: true } },
   { id: 'sales', hi: 'बिक्री', en: 'Sales', perms: { sales: true, payments: true, seeMoney: true, orders: true, bags: true, billing: true, deliver: true, reports: true } },
   { id: 'worker', hi: 'मज़दूर', en: 'Worker', perms: { production: true, bags: true } },
   { id: 'viewer', hi: 'सिर्फ़ देखना', en: 'Viewer', perms: { seeMoney: true, reports: true } },

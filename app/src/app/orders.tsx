@@ -618,6 +618,9 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
                 ) : null}
                 <Button variant="secondary" hi="ऑर्डर PDF" en="Order PDF" onPress={() => router.push({ pathname: '/invoice', params: { order: o.id } })} style={styles.flex} />
               </View>
+              {o.approval === 'pending' ? (
+                <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>{bi('⏳ मंज़ूरी बाकी · बिल / डिलीवरी मंज़ूरी के बाद', '⏳ Under approval · bill and delivery after approval')}</Text>
+              ) : null}
               {o.cancelRequest ? (
                 <Text style={[type.bodySemi, { color: colors.warning, marginTop: 8 }]}>
                   {bi(`⏳ ${o.cancelRequest.by} ने रद्द करने को कहा · मंज़ूरी बाकी`, `⏳ ${o.cancelRequest.by} asked to cancel · waiting for approval`)}
@@ -626,18 +629,18 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
               {can('sales') ? (
                 <View style={styles.actions}>
                   <Button variant="secondary" hi="बदलें" en="Edit" onPress={() => onEdit(o)} style={styles.flex} />
-                  <Button hi="बिल बनाएँ" en="Make bill" onPress={() => router.push({ pathname: '/sales', params: { order: o.id } })} style={styles.flex} />
-                  {o.cancelRequest && !can('approve') ? null : (
+                  <Button hi="बिल बनाएँ" en="Make bill" disabled={o.approval === 'pending'} onPress={() => router.push({ pathname: '/sales', params: { order: o.id } })} style={styles.flex} />
+                  {o.cancelRequest && !(can('approve') || can('apOrders')) ? null : (
                     <Button
                       variant={sure === `x:${o.id}` ? 'danger' : 'secondary'}
-                      hi={sure === `x:${o.id}` ? (can('approve') ? 'पक्का रद्द? बैग वापस' : 'मंज़ूरी माँगें?') : can('approve') ? 'रद्द' : 'रद्द करवाएँ'}
-                      en={sure === `x:${o.id}` ? (can('approve') ? 'Sure? Bags go back' : 'Ask approver?') : can('approve') ? 'Cancel' : 'Request cancel'}
+                      hi={sure === `x:${o.id}` ? ((can('approve') || can('apOrders')) ? 'पक्का रद्द? बैग वापस' : 'मंज़ूरी माँगें?') : (can('approve') || can('apOrders')) ? 'रद्द' : 'रद्द करवाएँ'}
+                      en={sure === `x:${o.id}` ? ((can('approve') || can('apOrders')) ? 'Sure? Bags go back' : 'Ask approver?') : (can('approve') || can('apOrders')) ? 'Cancel' : 'Request cancel'}
                       disabled={submit.busy}
                       onPress={() =>
                         sure === `x:${o.id}`
                           ? submit
                               .run(async () => {
-                                if (!can('approve')) return actions.requestCancel(o);
+                                if (!(can('approve') || can('apOrders'))) return actions.requestCancel(o);
                                 await bagActions.release({ kind: 'order', id: o.id }, P.bags);
                                 await actions.cancel(o);
                               })

@@ -22,7 +22,7 @@ export default function CashScreen() {
   const bi = useBi();
   const { info, isAdmin, can } = useAuth();
   const cash = useCash();
-  const manager = isAdmin || can('approve');
+  const manager = isAdmin || can('approve') || can('apAmount');
   const me = info?.uid ?? '';
   const [who, setWho] = useState('');
   const [form, setForm] = useState<'' | 'deposit' | 'use'>('');

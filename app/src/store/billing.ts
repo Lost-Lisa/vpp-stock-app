@@ -14,6 +14,7 @@ import { BRAND } from '../config/brand';
 import { backend, SERVER_TIME } from '../lib/backend';
 import { AppError, Op } from '../lib/backend/types';
 import { newId } from '../lib/format';
+import { pendingProduction } from './pending';
 import { stockAgg, moneyAgg } from './aggregates';
 import { useAuth } from './auth';
 import { Actor, Bag, BagPick, bagChange, isContainer, takeOps } from './bags';
@@ -194,6 +195,9 @@ export interface InvoiceLine {
 
 export interface Invoice {
   id: string;
+  /** missing = approved; pending = waiting for a sales approver, no goods leave */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   key: number;
   no: string;
   fy: string;
@@ -278,7 +282,8 @@ export function useInvoice(id?: string) {
 }
 
 export function useBillActions() {
-  const { member, info } = useAuth();
+  const { member, info, can } = useAuth();
+  const saleOk = can('approve') || can('apSales');
   const { data, refresh } = useStore();
 
   /** Saves the whole bill in one write. Returns the invoice id. */
@@ -286,7 +291,8 @@ export function useBillActions() {
     async (i: BillInput, settings: BillingSettings, bags: Bag[]) => {
       const name = i.customer.trim();
       if (!name) throw new AppError('customer', 'ग्राहक का नाम लिखें · Enter the customer name');
-      const lines = i.lines.filter((l) => l.qty > 0);
+      // without sales approval the bill waits: nothing leaves until a sales approver approves it
+      const lines = i.lines.filter((l) => l.qty > 0).map((l) => (saleOk ? l : { ...l, picks: [], loose: 0 }));
       if (!lines.length) throw new AppError('qty', 'कम से कम एक माल लिखें · Add at least one item');
       const gstin = i.gstin?.trim().toUpperCase() || undefined;
       if (gstin && !gstinValid(gstin)) throw new AppError('gstin', 'ग्राहक का GSTIN सही नहीं · The customer GSTIN is not valid');
@@ -294,7 +300,7 @@ export function useBillActions() {
         const out = l.picks.reduce((s, p) => s + p.take, 0) + l.loose;
         if (i.type === 'b2b' && l.loose > 0) throw new AppError('bags', 'B2B में खुला माल नहीं, पहले बैग में भरें · B2B goes only in bags: pack the loose pieces first');
         if (out > l.qty) throw new AppError('qty', `${productById(l.productId).nameEn}: ${out} > ${l.qty}`);
-        const stock = data.totals.stock[l.productId] ?? 0;
+        const stock = (data.totals.stock[l.productId] ?? 0) - (out > 0 ? ((await pendingProduction())[l.productId] ?? 0) : 0);
         if (out > stock) throw new AppError('stock', `${productById(l.productId).nameEn}: स्टॉक में सिर्फ़ ${stock} · only ${stock} in stock`);
       }
       const at = new Date().toISOString();
@@ -356,6 +362,7 @@ export function useBillActions() {
               tax: m.lines[n].tax,
               invoiceId,
               invoiceNo: no,
+              approval: saleOk ? 'approved' : 'pending',
               ...(i.order ? { orderId: i.order.id } : {}),
               updatedAt: SERVER_TIME,
             },
@@ -435,6 +442,7 @@ export function useBillActions() {
               roundOff: m.roundOff,
               total: m.total,
               received,
+              approval: saleOk ? 'approved' : 'pending',
               ...(i.order ? { orderId: i.order.id, orderNo: i.order.no } : {}),
               vehicle: i.vehicle,
               firm,
@@ -489,10 +497,42 @@ export function useBillActions() {
         }
       }
     },
-    [member, info, data, refresh],
+    [member, info, data, refresh, saleOk],
   );
 
-  return { createBill };
+  /**
+   * Sales approver: approve a waiting bill (goods may then leave), or turn it down: the bill is void, its sales
+   * close, the customer's sold / due come back down (anything paid stays as credit) and bags held for it are freed.
+   */
+  const decideBill = useCallback(
+    async (inv: Invoice, ok: boolean, bags: Bag[]) => {
+      const at = new Date().toISOString();
+      const by = member?.name ?? '';
+      const mark = { approval: ok ? 'approved' : 'rejected', approvedBy: by, approvedAt: at };
+      const saleIds = inv.lines.map((l) => l.saleId).filter(Boolean) as string[];
+      const ops: Op[] = [
+        { kind: 'update', col: 'invoices', id: inv.id, data: mark },
+        ...saleIds.map((id): Op => ({ kind: 'update', col: 'sales', id, data: ok ? mark : { ...mark, finished: true, finishedAt: at, finishedBy: by, updatedAt: SERVER_TIME } })),
+      ];
+      if (!ok) {
+        const a: Actor = { by, uid: info?.uid ?? '', at };
+        ops.push(
+          { kind: 'inc', col: 'customers', id: inv.customerId, path: ['sold'], by: -inv.total },
+          { kind: 'inc', col: 'customers', id: inv.customerId, path: ['due'], by: -inv.total },
+          { kind: 'inc', col: 'meta', id: 'money', path: ['sold'], by: -inv.total },
+          ...moneyAgg(inv.at, 'sales', -inv.total),
+          ...moneyAgg(inv.at, 'fees', -(inv.deliveryFee ?? 0)),
+        );
+        for (const b of bags) if (b.lockedFor?.kind === 'sale' && saleIds.includes(b.lockedFor.id)) ops.push(...bagChange(a, b, { lockedFor: null }, { kind: 'unlock', qty: b.qty, productId: b.productId, customer: inv.customer, ref: inv.no, note: 'bill turned down' }));
+      }
+      await backend.commit(ops);
+      bumpMaterials();
+      refresh();
+    },
+    [member, info, refresh],
+  );
+
+  return { createBill, decideBill };
 }
 
 /** Pieces for one line delivered later in bags (Delivery sheet): the delivery ops' bag part. */

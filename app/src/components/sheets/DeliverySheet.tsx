@@ -30,6 +30,8 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   const { actor } = useBagActions();
   const [choice, setChoice] = useState<BagChoice>({ picks: [], loose: 0 });
   if (!sale) return <Text style={type.body}>ऑर्डर नहीं मिला · Order not found</Text>;
+  if (sale.approval === 'pending' || sale.approval === 'rejected')
+    return <Text style={[type.bodySemi, { color: colors.warning }]}>{sale.approval === 'pending' ? '⏳ यह बिक्री मंज़ूरी के लिए है, मंज़ूरी के बाद माल भेजें · This sale is under approval: goods leave after approval' : 'यह बिक्री नामंज़ूर हुई · This sale was turned down'}</Text>;
   const p = productById(sale.productId);
   const drivers = data.drivers.filter((d) => d.active !== false);
   const n = Math.round(parseAmount(qty));

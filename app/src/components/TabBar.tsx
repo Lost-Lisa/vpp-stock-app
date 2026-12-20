@@ -46,7 +46,7 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const wide = width >= WIDE;
   const { can, member, meta, isAdmin } = useAuth();
   const trialsOn = !!useModules().modules?.trials;
-  const approver = !VIVID && (isAdmin || can('approve'));
+  const approver = !VIVID && (isAdmin || (['approve', 'apProduction', 'apOrders', 'apSales', 'apAmount', 'apStock', 'apTrials'] as const).some((k) => can(k)));
   const waiting = useApprovals(approver).count;
   const hidden: Record<string, boolean> = {
     sales: !(can('seeMoney') || can('sales') || can('payments')),

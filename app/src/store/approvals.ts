@@ -1,66 +1,157 @@
-// Everything waiting for an approver: production entries, order cancel requests, cash spending.
-// Nothing changes until an approver acts; pending items simply stay pending.
+// Everything waiting for an approver. Each kind has its own approver permission (or "All approvals"):
+// production, orders (new / cancel), sales (bills before goods leave), amounts (cash spending),
+// stock orders (raw material purchases, supplier payments) and trials (bookings, invoices).
+// Nothing changes until an approver acts; the lists refresh by themselves every 20 s and when the app is shown again.
 import { useCallback, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { backend } from '../lib/backend';
 import { stockAgg } from './aggregates';
 import { useAuth } from './auth';
+import { Invoice } from './billing';
 import { CashUse } from './cash';
-import { bumpMaterials, useBump } from './materials';
+import { bumpMaterials, Purchase, useBump } from './materials';
 import { Order } from './orders';
-import { useStore } from './store';
+import { SupplierPayment } from './supplierPay';
+import { Trial, TrialInvoice } from './trials';
 import { Movement } from './types';
+
+import { pendingProduction as pendingOf } from './pending';
+
+export { pendingProduction } from './pending';
+
+export type ApKind = 'apProduction' | 'apOrders' | 'apSales' | 'apAmount' | 'apStock' | 'apTrials';
+export const AP_KINDS: ApKind[] = ['apProduction', 'apOrders', 'apSales', 'apAmount', 'apStock', 'apTrials'];
+
+/** Whether the signed-in user may approve this kind (admin and "All approvals" may approve everything). */
+export function useCanApprove() {
+  const { can, isAdmin } = useAuth();
+  return useCallback((k: ApKind) => isAdmin || can('approve') || can(k), [can, isAdmin]);
+}
 
 export interface Pending {
   production: Movement[];
+  newOrders: Order[];
   cancels: Order[];
+  sales: Invoice[];
   cash: CashUse[];
+  purchases: Purchase[];
+  supplierPays: SupplierPayment[];
+  trials: Trial[];
+  trialInvoices: TrialInvoice[];
 }
+
+const waiting = (col: string, field = 'approval') => backend.query(col, [{ field, op: '==' as const, value: 'pending' }]).catch(() => []);
+const byAt = <T extends { at: string }>(l: T[]) => l.sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
 
 export function useApprovals(enabled: boolean) {
   const bump = useBump();
-  const { lastSync } = useStore();
+  const ok = useCanApprove();
   const { member } = useAuth();
+  const [tick, setTick] = useState(0);
   const [got, setGot] = useState<Pending | undefined>(undefined);
+
+  // live enough: poll every 20 s, and again whenever the app comes back to the front
+  useEffect(() => {
+    if (!enabled) return;
+    const t = setInterval(() => setTick((n) => n + 1), 20000);
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && setTick((n) => n + 1));
+    const onFocus = () => setTick((n) => n + 1);
+    if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(t);
+      sub.remove();
+      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+    };
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
+    const none = Promise.resolve([] as unknown[]);
     Promise.all([
-      backend.query('movements', [{ field: 'approval', op: '==' as const, value: 'pending' }]).catch(() => []),
-      backend.query('orders', [{ field: 'status', op: '==' as const, value: 'open' }], { limit: 300 }).catch(() => []),
-      backend.query('cashUses', [{ field: 'status', op: '==' as const, value: 'pending' }]).catch(() => []),
-    ]).then(
-      ([m, o, c]) =>
-        alive &&
-        setGot({
-          production: (m as unknown as Movement[]).sort((a, b) => a.at.localeCompare(b.at)),
-          cancels: (o as unknown as Order[]).filter((x) => x.cancelRequest).sort((a, b) => (a.cancelRequest!.at ?? '').localeCompare(b.cancelRequest!.at ?? '')),
-          cash: (c as unknown as CashUse[]).sort((a, b) => a.at.localeCompare(b.at)),
-        }),
-    );
+      ok('apProduction') ? waiting('movements') : none,
+      ok('apOrders') ? backend.query('orders', [{ field: 'status', op: '==' as const, value: 'open' }], { limit: 300 }).catch(() => []) : none,
+      ok('apSales') ? waiting('invoices') : none,
+      ok('apAmount') ? waiting('cashUses', 'status') : none,
+      ok('apStock') ? waiting('purchases') : none,
+      ok('apStock') ? waiting('supplierPayments') : none,
+      ok('apTrials') ? waiting('trials') : none,
+      ok('apTrials') ? waiting('trialInvoices') : none,
+    ]).then(([m, o, inv, c, pu, sp, tr, ti]) => {
+      if (!alive) return;
+      const orders = o as unknown as Order[];
+      setGot({
+        production: byAt((m as unknown as Movement[]).filter((x) => x.type === 'production')),
+        newOrders: byAt(orders.filter((x) => x.approval === 'pending')),
+        cancels: orders.filter((x) => x.cancelRequest).sort((a, b) => (a.cancelRequest!.at ?? '').localeCompare(b.cancelRequest!.at ?? '')),
+        sales: byAt(inv as unknown as Invoice[]),
+        cash: byAt(c as unknown as CashUse[]),
+        purchases: byAt(pu as unknown as Purchase[]),
+        supplierPays: byAt(sp as unknown as SupplierPayment[]),
+        trials: byAt((tr as unknown as Trial[]).filter((x) => x.status !== 'cancelled')),
+        trialInvoices: byAt(ti as unknown as TrialInvoice[]),
+      });
+    });
     return () => {
       alive = false;
     };
-  }, [bump, lastSync, enabled]);
+  }, [bump, tick, enabled, ok]);
 
   const by = member?.name ?? '';
+  const mark = (ok2: boolean) => ({ approval: ok2 ? 'approved' : 'rejected', approvedBy: by, approvedAt: new Date().toISOString() });
   /** approve, or turn down: a turned-down entry comes back out of stock and the day's produced total */
   const decideProduction = useCallback(
-    async (m: Movement, ok: boolean) => {
+    async (m: Movement, yes: boolean) => {
       await backend.commit([
-        { kind: 'update', col: 'movements', id: m.id, data: { approval: ok ? 'approved' : 'rejected', approvedBy: by, approvedAt: new Date().toISOString() } },
-        ...(ok ? [] : [{ kind: 'inc' as const, col: 'meta', id: 'stock', path: ['stock', m.productId], by: -m.qty }, ...stockAgg(m.at, 'produced', m.productId, -m.qty)]),
+        { kind: 'update', col: 'movements', id: m.id, data: mark(yes) },
+        ...(yes ? [] : [{ kind: 'inc' as const, col: 'meta', id: 'stock', path: ['stock', m.productId], by: -m.qty }, ...stockAgg(m.at, 'produced', m.productId, -m.qty)]),
       ]);
       bumpMaterials();
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [by],
   );
   const decideCash = useCallback(
-    async (u: CashUse, ok: boolean) => {
-      await backend.commit([{ kind: 'update', col: 'cashUses', id: u.id, data: { status: ok ? 'approved' : 'rejected', decidedByName: by, decidedAt: new Date().toISOString() } }]);
+    async (u: CashUse, yes: boolean) => {
+      await backend.commit([{ kind: 'update', col: 'cashUses', id: u.id, data: { status: yes ? 'approved' : 'rejected', decidedByName: by, decidedAt: new Date().toISOString() } }]);
       bumpMaterials();
     },
     [by],
   );
-  const count = got ? got.production.length + got.cancels.length + got.cash.length : 0;
-  return { pending: got, count, decideProduction, decideCash };
+  /** a turned-down purchase is cancelled (never ordered) */
+  const decidePurchase = useCallback(
+    async (p: Purchase, yes: boolean) => {
+      await backend.commit([{ kind: 'update', col: 'purchases', id: p.id, data: { ...mark(yes), ...(yes ? {} : { status: 'cancelled' }) } }]);
+      bumpMaterials();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [by],
+  );
+  const decideSupplierPay = useCallback(
+    async (p: SupplierPayment, yes: boolean) => {
+      await backend.commit([{ kind: 'update', col: 'supplierPayments', id: p.id, data: mark(yes) }]);
+      bumpMaterials();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [by],
+  );
+
+  const count = got ? Object.values(got).reduce((s, l) => s + l.length, 0) : 0;
+  return { pending: got, count, decideProduction, decideCash, decidePurchase, decideSupplierPay };
+}
+
+/** Production still under approval per product, refreshed with the data (stock page "under approval"). */
+export function usePendingProduction() {
+  const bump = useBump();
+  const [m, setM] = useState<Record<string, number>>({});
+  useEffect(() => {
+    let alive = true;
+    void pendingOf().then((x) => alive && setM(x));
+    const t = setInterval(() => void pendingOf().then((x) => alive && setM(x)), 30000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [bump]);
+  return m;
 }

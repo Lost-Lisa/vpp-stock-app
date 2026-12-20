@@ -43,6 +43,9 @@ export interface Order {
   bookedLines?: number[];
   /** someone without the approve permission asked to cancel; the order stays open until an approver decides */
   cancelRequest?: { by: string; at: string; reason?: string } | null;
+  /** missing = approved (orders made before approvals existed) */
+  approval?: 'pending' | 'approved' | 'rejected';
+  approvedBy?: string;
   at: string;
   byName: string;
 }
@@ -201,7 +204,8 @@ export interface OrderInput {
 const cleanLines = (lines: OrderLine[]) => lines.filter((l) => l.qty > 0).map((l) => ({ productId: l.productId, qty: Math.round(l.qty), rate: Math.max(0, l.rate) }));
 
 export function useOrderActions() {
-  const { info, member } = useAuth();
+  const { info, member, can } = useAuth();
+  const approver = can('approve') || can('apOrders');
   const { addSale } = useStore();
   const stamp = useCallback(
     () => ({ at: new Date().toISOString(), byUid: info?.uid ?? '', byName: member?.name ?? '', via: { channel: 'app', label: member?.name ?? 'App' }, createdAt: SERVER_TIME }),
@@ -217,6 +221,8 @@ export function useOrderActions() {
         lines: cleanLines(i.lines),
         deliveryFee: Math.max(0, Math.round(i.deliveryFee)),
         updatedAt: SERVER_TIME,
+        // a new or changed order waits for an order approver (unless they made it); no bill or delivery till then
+        approval: approver ? 'approved' : 'pending',
         ...(i.phone?.trim() ? { phone: i.phone.trim() } : {}),
         ...(i.dueDate ? { dueDate: i.dueDate } : {}),
         ...(i.note?.trim() ? { note: i.note.trim().slice(0, 200) } : {}),
@@ -225,7 +231,17 @@ export function useOrderActions() {
       else await backend.commit([{ kind: 'set', col: 'orders', id: `o-${newId()}`, data: { ...stamp(), ...data, no: orderNo(), status: 'open', bookedLines: [] } }]);
       bumpMaterials();
     },
-    [stamp],
+    [stamp, approver],
+  );
+
+  /** order approver: approve a waiting order, or turn it down (it is cancelled; the caller releases its bags) */
+  const decideOrder = useCallback(
+    async (o: Order, ok: boolean) => {
+      const at = new Date().toISOString();
+      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: ok ? { approval: 'approved', approvedBy: member?.name ?? '', approvedAt: at, updatedAt: SERVER_TIME } : { approval: 'rejected', approvedBy: member?.name ?? '', approvedAt: at, status: 'cancelled', statusAt: at, statusBy: member?.name ?? '', updatedAt: SERVER_TIME } }]);
+      bumpMaterials();
+    },
+    [member],
   );
 
   /** approver only: the order is cancelled (its reserved bags are released by the caller) */
@@ -284,7 +300,7 @@ export function useOrderActions() {
     [addSale, member],
   );
 
-  return { place, cancel, requestCancel, keepOrder, confirm };
+  return { place, cancel, requestCancel, keepOrder, decideOrder, confirm };
 }
 
 /** Human name of a product for lists (Hindi · English). */
