@@ -159,7 +159,8 @@ fix.update(doc(owner, 'prodUse/m9'), { lines: [{ materialId: 'cement', qty: 36 }
 fix.set(doc(owner, 'materialMoves/mv12'), { ...stamp('owner'), materialId: 'cement', type: 'return', qty: 4, purpose: 'adjust', refId: 'm9' });
 fix.set(doc(owner, 'meta/materialStock'), { stock: { cement: increment(4) } }, { merge: true });
 await check('admin corrects usage and gives material back', assertSucceeds(fix.commit()));
-await check('usage records cannot be deleted', assertFails(deleteDoc(doc(owner, 'prodUse/m9'))));
+await check('worker cannot delete usage records', assertFails(deleteDoc(doc(worker, 'prodUse/m9'))));
+await check('admin can delete usage records (reset)', assertSucceeds(deleteDoc(doc(owner, 'prodUse/m9'))));
 
 // order book: sales people place / change / cancel open orders; workers cannot; closed orders are history
 const order = { customer: 'Sharma Traders', customerId: 'c1', no: 'O-1219-ABC', lines: [{ productId: 'mug-1l-red', qty: 500, rate: 25 }], deliveryFee: 0, status: 'open', bookedLines: [], updatedAt: serverTimestamp() };
