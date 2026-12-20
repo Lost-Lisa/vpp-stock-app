@@ -228,7 +228,7 @@ await check('approved cash use is final', assertFails(updateDoc(doc(owner, 'cash
 await check('worker cannot mark own production approved', assertFails(setDoc(doc(worker, 'movements/ap1'), { ...stamp('worker'), productId: 'mug-1l-red', type: 'production', qty: 10, forUid: 'worker', approval: 'approved' })));
 await check('worker logs production pending approval', assertSucceeds(setDoc(doc(worker, 'movements/ap2'), { ...stamp('worker'), productId: 'mug-1l-red', type: 'production', qty: 10, forUid: 'worker', approval: 'pending' })));
 await check('worker cannot approve production', assertFails(updateDoc(doc(worker, 'movements/ap2'), { approval: 'approved', approvedBy: 'Rakesh', approvedAt: 'x' })));
-await check('admin adds approver', assertSucceeds(setDoc(doc(owner, 'users/appr'), { name: 'Appr', role: 'member', group: 'approver', perms: { approve: true, sales: true, seeMoney: true, orders: true }, status: 'active', provider: 'pin' })));
+await check('admin adds approver', assertSucceeds(setDoc(doc(owner, 'users/appr'), { name: 'Appr', role: 'member', group: 'approver', perms: { approve: true, seeMoney: true, orders: true }, status: 'active', provider: 'pin' })));
 await check('admin adds seller', assertSucceeds(setDoc(doc(owner, 'users/seller'), { name: 'Seller', role: 'member', group: 'sales', perms: { sales: true }, status: 'active', provider: 'pin' })));
 const appr = db('appr');
 const seller = db('seller');
