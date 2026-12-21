@@ -15,6 +15,7 @@ import { GroupSheet } from './GroupSheet';
 import { ResetSheet } from './ResetSheet';
 import { PaymentSheet } from './PaymentSheet';
 import { QuickSaleSheet } from '../QuickSale';
+import { StockCountSheet } from './StockCountSheet';
 import { ProductionSheet } from './ProductionSheet';
 import { SettleSheet } from './SettleSheet';
 import { ProfileSheet } from './ProfileSheet';
@@ -36,6 +37,7 @@ import { StockKind } from '../../store/store';
 
 export type SheetRequest =
   | { kind: 'production'; mode?: StockKind; productId?: ProductId }
+  | { kind: 'stockcount'; productId?: ProductId }
   | { kind: 'payment'; customer?: string; amount?: number }
   | { kind: 'expense' }
   | { kind: 'quicksale' }
@@ -52,7 +54,7 @@ export type SheetRequest =
   | { kind: 'reset' }
   | { kind: 'weather' }
   | { kind: 'showcase' }
-  | { kind: 'purchase'; materialId?: string }
+  | { kind: 'purchase'; materialId?: string; qty?: number }
   | { kind: 'receive'; purchase: Purchase }
   | { kind: 'materialUse'; materialId?: string; mode?: MoveType }
   | { kind: 'material'; material?: Material }
@@ -101,6 +103,7 @@ export function SheetHost({ children }: { children: React.ReactNode }) {
 
 const TITLES: Record<SheetRequest['kind'], { hi: string; en: string }> = {
   production: { hi: 'स्टॉक एंट्री', en: 'Stock entry' },
+  stockcount: { hi: 'स्टॉक गिनती', en: 'Stock check' },
   payment: { hi: 'भुगतान जोड़ें', en: 'Add payment' },
   expense: { hi: 'खर्च जोड़ें', en: 'Add expense' },
   quicksale: { hi: 'तुरंत बिक्री', en: 'Quick sale' },
@@ -154,6 +157,7 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
         >
+          {req.kind === 'stockcount' ? <StockCountSheet productId={req.productId} onDone={onClose} /> : null}
           {req.kind === 'production' ? <ProductionSheet onDone={onClose} mode={req.mode} productId={req.productId} /> : null}
           {req.kind === 'payment' ? <PaymentSheet initialCustomer={req.customer} initialAmount={req.amount} onDone={onClose} /> : null}
           {req.kind === 'expense' ? <ExpenseSheet onDone={onClose} /> : null}
@@ -173,7 +177,7 @@ function SheetBody({ req, onClose }: { req: SheetRequest; onClose: () => void })
           {req.kind === 'reset' ? <ResetSheet onDone={onClose} /> : null}
           {req.kind === 'weather' ? <WeatherSheet onDone={onClose} /> : null}
           {req.kind === 'showcase' ? <ShowcaseSheet onDone={onClose} /> : null}
-          {req.kind === 'purchase' ? <PurchaseSheet materialId={req.materialId} onDone={onClose} /> : null}
+          {req.kind === 'purchase' ? <PurchaseSheet materialId={req.materialId} qty={req.qty} onDone={onClose} /> : null}
           {req.kind === 'receive' ? <ReceiveSheet purchase={req.purchase} onDone={onClose} /> : null}
           {req.kind === 'materialUse' ? <MaterialUseSheet materialId={req.materialId} mode={req.mode} onDone={onClose} /> : null}
           {req.kind === 'material' ? <MaterialSheet material={req.material} onDone={onClose} /> : null}

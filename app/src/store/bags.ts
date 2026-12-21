@@ -16,7 +16,7 @@
 //   bagMoves/{id}          permanent tag history: no, kind, qty, productId, customer?, ref?, note?, stamp
 // The doc id is the bag number, so two phones can never create the same number: a second create
 // would be an update with a different `born`, which the rules refuse; the app then takes the next.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend, SERVER_TIME } from '../lib/backend';
 import { AppError, Op } from '../lib/backend/types';
 import { newId } from '../lib/format';
@@ -25,6 +25,7 @@ import { batchOf } from './catalog';
 import { bumpMaterials, useBump } from './materials';
 import { useStore } from './store';
 import { ProductId, RejectReason, Vehicle } from './types';
+import { flagOp } from './flags';
 
 export type BagStatus = 'filled' | 'empty' | 'gone';
 export type BagLogKind =
@@ -109,6 +110,46 @@ export const parseBagNo = (s: string) => {
 /** Text printed in the barcode. */
 export const bagCode = (no: number) => `VPP-BAG-${bagId(no)}`;
 export const isContainer = (b: Bag) => b.kind === 'container';
+
+/**
+ * A reserved (locked) bag keeps its pieces for that customer: it cannot be emptied, rejected, topped up,
+ * moved out of or binned. Only "Release" (an order / sales approver, with a reason) or the sale itself frees it.
+ */
+/** The bag changes that free every bag reserved for an owner (order or sale); its container is emptied. */
+export function releaseOps(a: Actor, owner: { kind: string; id: string }, bags: Bag[], reason?: string): Op[] {
+  return bags
+    .filter((b) => sameOwner(b.lockedFor, owner) && b.status === 'filled')
+    .flatMap((b) =>
+      isContainer(b)
+        ? bagChange(a, b, { status: 'empty', qty: 0, lockedFor: null, customer: null }, { kind: 'unlock', qty: b.qty, customer: b.lockedFor?.customer, ref: owner.id, note: reason ? `container emptied · ${reason}` : 'container emptied' })
+        : bagChange(a, b, { lockedFor: null, inside: null }, { kind: 'unlock', qty: b.qty, productId: b.productId, customer: b.lockedFor?.customer, ref: owner.id, note: reason }),
+    );
+}
+
+/** The bag changes that repair broken reservations (see useBagActions().repair). */
+export function brokenLockOps(a: Actor, bags: Bag[]): Op[] {
+  const ops: Op[] = [];
+  for (const c of bags) {
+    if (!isContainer(c) || c.status !== 'filled' || !c.lockedFor) continue;
+    const kids = bags.filter((b) => b.inside === c.no && b.status === 'filled' && sameOwner(b.lockedFor, c.lockedFor ?? undefined));
+    if (!kids.length) ops.push(...bagChange(a, c, { status: 'empty', qty: 0, lockedFor: null, customer: null }, { kind: 'unlock', qty: c.qty, customer: c.lockedFor.customer, ref: c.lockedFor.id, note: 'repair: bags inside were emptied or gone' }));
+    else {
+      const qty = kids.reduce((s, b) => s + b.qty, 0);
+      if (qty !== c.qty) ops.push(...bagChange(a, c, { qty }, { kind: 'into', qty, customer: c.lockedFor.customer, ref: c.lockedFor.id, note: 'repair: container count corrected' }));
+    }
+  }
+  for (const b of bags) {
+    if (!b.inside || b.status !== 'filled') continue;
+    const c = bags.find((x) => x.no === b.inside);
+    if (!c || c.status !== 'filled' || !sameOwner(c.lockedFor ?? undefined, b.lockedFor ?? undefined)) ops.push(...bagChange(a, b, { inside: null }, { kind: 'place', qty: b.qty, productId: b.productId, note: 'repair: container no longer holds it' }));
+  }
+  return ops;
+}
+
+export function assertUnlocked(b: Bag, what: string) {
+  if (b.lockedFor)
+    throw new AppError('locked', `🔒 बैग ${bagId(b.no)} ${b.lockedFor.customer} के लिए रखा है: पहले मंज़ूरी से छोड़ें · Bag ${bagId(b.no)} is reserved for ${b.lockedFor.customer}: it cannot be ${what}. An approver must release it first.`);
+}
 export const ownerKey = (l: { kind: string; id: string }) => `${l.kind}:${l.id}`;
 const sameOwner = (a?: Lock | null, b?: { kind: string; id: string }) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
@@ -381,6 +422,7 @@ export function useBagActions() {
     async (b: Bag, qty: number, loose: number) => {
       if (qty <= 0) throw new AppError('qty', 'मात्रा लिखें · Enter a quantity');
       if (qty > loose) throw new AppError('qty', `खुले में सिर्फ़ ${loose} पीस · Only ${loose} loose pieces`);
+      assertUnlocked(b, 'topped up');
       await backend.commit(bagChange(actor(), b, { qty: b.qty + qty, status: 'filled' }, { kind: 'topup', qty, productId: b.productId, customer: b.lockedFor?.customer }));
       bumpMaterials();
     },
@@ -391,6 +433,7 @@ export function useBagActions() {
   const unpack = useCallback(
     async (b: Bag, qty: number) => {
       if (qty <= 0 || qty > b.qty) throw new AppError('qty', `1 से ${b.qty} · 1 to ${b.qty}`);
+      assertUnlocked(b, 'emptied to loose');
       const left = b.qty - qty;
       await backend.commit(
         bagChange(actor(), b, { qty: left, status: left ? 'filled' : 'empty', ...(left ? {} : { productId: null, lockedFor: null, inside: null }) }, { kind: left ? 'unpack' : 'empty', qty, productId: b.productId }),
@@ -404,6 +447,7 @@ export function useBagActions() {
   const move = useCallback(
     async (from: Bag, to: Bag, qty: number) => {
       if (from.id === to.id) throw new AppError('qty', 'दूसरा बैग चुनें · Pick another bag');
+      assertUnlocked(from, 'moved out of');
       if (isContainer(to)) throw new AppError('qty', 'कंटेनर में पूरा बैग रखें · Put whole bags into a container');
       if (qty <= 0 || qty > from.qty) throw new AppError('qty', `1 से ${from.qty} · 1 to ${from.qty}`);
       if (to.status === 'gone') throw new AppError('qty', 'यह बैग जा चुका है · That bag is gone');
@@ -428,6 +472,7 @@ export function useBagActions() {
   const reserve = useCallback(
     async (owner: Lock, picks: BagPick[], bags: Bag[], container: boolean) => {
       if (!picks.length) throw new AppError('qty', 'कोई बैग नहीं चुना · No bags picked');
+      for (const p of picks) if (p.bag.lockedFor && !sameOwner(p.bag.lockedFor, owner)) assertUnlocked(p.bag, `reserved for ${owner.customer}`);
       const a = actor();
       const total = picks.reduce((s, p) => s + p.bag.qty + (p.topUp ?? 0), 0);
       const existing = container ? bags.find((b) => isContainer(b) && b.status === 'filled' && sameOwner(b.lockedFor, owner)) : undefined;
@@ -468,17 +513,17 @@ export function useBagActions() {
 
   /** Order cancelled (or reservation undone): its bags go back to free stock, its container is emptied. */
   const release = useCallback(
-    async (owner: { kind: string; id: string }, bags: Bag[]) => {
-      const mine = bags.filter((b) => sameOwner(b.lockedFor, owner) && b.status === 'filled');
-      if (!mine.length) return;
-      const a = actor();
-      await backend.commit(
-        mine.flatMap((b) =>
-          isContainer(b)
-            ? bagChange(a, b, { status: 'empty', qty: 0, lockedFor: null, customer: null }, { kind: 'unlock', qty: b.qty, customer: b.lockedFor?.customer, ref: owner.id, note: 'container emptied' })
-            : bagChange(a, b, { lockedFor: null, inside: null }, { kind: 'unlock', qty: b.qty, productId: b.productId, customer: b.lockedFor?.customer, ref: owner.id }),
-        ),
-      );
+    async (owner: { kind: string; id: string }, bags: Bag[], reason?: string) => {
+      const ops = releaseOps(actor(), owner, bags, reason);
+      if (!ops.length) return;
+      // a reservation released by hand is recorded for accountability
+      if (reason) {
+        const a = actor();
+        const nos = bags.filter((b) => b.lockedFor?.kind === owner.kind && b.lockedFor.id === owner.id).map((b) => b.no);
+        const cust = bags.find((b) => b.lockedFor?.id === owner.id)?.lockedFor?.customer ?? '';
+        ops.push(flagOp({ at: a.at, byUid: a.uid, byName: a.by, via: { channel: 'app', label: a.by || 'App' }, createdAt: SERVER_TIME }, 'lockReleased', `Bags ${nos.join(', ')} released from ${owner.kind} ${cust}: ${reason}`.slice(0, 300), { col: 'bags', id: owner.id }));
+      }
+      await backend.commit(ops);
       bumpMaterials();
     },
     [actor],
@@ -504,6 +549,7 @@ export function useBagActions() {
   const reject = useCallback(
     async (b: Bag, qty: number, reason: RejectReason, note?: string) => {
       if (!b.productId || qty <= 0 || qty > b.qty) throw new AppError('qty', `1 से ${b.qty} · 1 to ${b.qty}`);
+      assertUnlocked(b, 'rejected');
       const left = b.qty - qty;
       const a = actor();
       await addStock({
@@ -519,5 +565,34 @@ export function useBagActions() {
     [actor, addStock],
   );
 
-  return { pack, addEmpty, topUp, unpack, move, reserve, release, dispatch, reject, actor };
+  /**
+   * Repairs broken reservations (from before locks were enforced): a locked container whose bags were
+   * emptied or sold is released, and a bag pointing at a container that no longer holds it is set free of it.
+   * Returns how many bags were fixed.
+   */
+  const repair = useCallback(
+    async (bags: Bag[]) => {
+      const ops = brokenLockOps(actor(), bags);
+      if (!ops.length) return 0;
+      await backend.commit(ops);
+      bumpMaterials();
+      return ops.length;
+    },
+    [actor],
+  );
+
+  return { pack, addEmpty, topUp, unpack, move, reserve, release, dispatch, reject, repair, actor };
+}
+
+/** Runs the reservation repair once per screen load, for users allowed to change locks. */
+export function useLockRepair(bags: Bag[] | undefined) {
+  const { can } = useAuth();
+  const { repair } = useBagActions();
+  const fixer = can('approve') || can('apOrders') || can('apSales') || can('sales');
+  const done = useRef(false);
+  useEffect(() => {
+    if (!bags || !fixer || done.current) return;
+    done.current = true;
+    void repair(bags).catch(() => {});
+  }, [bags, fixer, repair]);
 }

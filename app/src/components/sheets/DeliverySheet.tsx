@@ -14,6 +14,7 @@ import { colors, type } from '../../theme/tokens';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { Text } from '../Text';
 import { Button, ErrorNote } from '../ui';
+import { usePendingProduction } from '../../store/approvals';
 
 /** Send another load against an order. The order completes itself when everything is delivered. */
 export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () => void }) {
@@ -28,6 +29,7 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   const bi = useBi();
   const { bags } = useBags();
   const { actor, pack } = useBagActions();
+  const waiting = usePendingProduction();
   const [size, setSize] = useState('');
   const [choice, setChoice] = useState<BagChoice>({ picks: [], loose: 0 });
   if (!sale) return <Text style={type.body}>ऑर्डर नहीं मिला · Order not found</Text>;
@@ -40,7 +42,7 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
   const b2b = sale.type === 'b2b';
   const out = choice.picks.reduce((s, x) => s + x.take, 0) + choice.loose;
   // goods made but never put in bags: pack them here first (B2B leaves only in bags)
-  const loosePcs = bags ? Math.max(0, stockOf(data, sale.productId) - (baggedBy(bags)[sale.productId] ?? 0)) : 0;
+  const loosePcs = bags ? Math.max(0, stockOf(data, sale.productId) - (baggedBy(bags)[sale.productId] ?? 0) - (waiting[sale.productId] ?? 0)) : 0;
   const inBags = (bags ?? [])
     .filter((b) => b.status === 'filled' && !isContainer(b) && b.area !== 'bin' && b.productId === sale.productId && (!b.lockedFor || (b.lockedFor.kind === 'sale' && b.lockedFor.id === sale.id)))
     .reduce((s, b) => s + b.qty, 0);
@@ -74,7 +76,7 @@ export function DeliverySheet({ saleId, onDone }: { saleId: string; onDone: () =
           productId={sale.productId}
           qty={n}
           owner={{ kind: 'sale', id: sale.id }}
-          loose={Math.max(0, stockOf(data, sale.productId) - (baggedBy(bags)[sale.productId] ?? 0))}
+          loose={loosePcs}
           allowLoose={!b2b}
           value={choice}
           onChange={setChoice}

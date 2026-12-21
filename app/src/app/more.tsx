@@ -20,6 +20,7 @@ import { groupById } from '../store/catalog';
 import { useStore } from '../store/store';
 import { Member } from '../store/types';
 import { colors, type } from '../theme/tokens';
+import { usePageUsage } from '../lib/usage';
 
 function MemberRow({ m, me }: { m: Member; me: boolean }) {
   const sheets = useSheets();
@@ -108,6 +109,7 @@ export default function MoreScreen() {
   return (
     <Screen header={<ScreenHeader eyebrow="Settings · सेटिंग" title={VIVID ? "अधिक" : "और"} subtitle="More · account & settings" />}>
       {demo ? <DemoNote /> : null}
+      {!VIVID ? <QuickPages uid={info?.uid} /> : null}
       <SectionHeader hi="आपका खाता" en="Your account" />
       <Card style={styles.cardGap}>
         <Pressable onPress={() => sheets.open({ kind: 'profile' })} accessibilityRole="button" accessibilityLabel="Edit profile" style={styles.me}>
@@ -140,6 +142,7 @@ export default function MoreScreen() {
             { show: true, node: <ListLink icon="shipping-container" title="कच्चा माल · Raw material" sub="दाना (PP, HDPE), मास्टरबैच, पैकिंग · Granules, masterbatch, packing, suppliers" onPress={() => router.push('/materials')} /> },
             { show: true, node: <ListLink icon="flask" title="कच्चा माल प्रति उत्पाद · Raw material per product" sub="प्रति पीस ग्राम, मास्टरबैच %, मज़दूर, ख़र्च · Grams per piece, masterbatch, labour, cost" onPress={() => router.push('/recipes')} /> },
             { show: !VIVID && seeSales && trialsOn && can('trials'), node: <ListLink icon="factory" title="मोल्ड ट्रायल · Mould trials" sub="मशीन बुकिंग, मोल्ड, सुधार, बिल · Booking, moulds, corrections, invoices" onPress={() => router.push('/trials')} /> },
+            { show: !VIVID && (isAdmin || can('trials') || can('production') || can('apTrials')), node: <ListLink icon="factory" title="जॉब वर्क · Job work" sub="पार्टी का मोल्ड और माल, हमारी मशीन · Vendor mould & material, our machine" onPress={() => router.push('/jobs')} /> },
             { show: !VIVID && seeSales, node: <ListLink icon="factory" title="मशीनें · Machines" sub="उत्पादन किस मशीन पर · Which machine made the production" onPress={() => router.push('/machines')} /> },
             { show: isAdmin, node: <ListLink icon="cube" title="उत्पाद · Products" sub="नया उत्पाद, नाम, विवरण, आइकन, फ़ोटो · New product, name, details, icon, photo" onPress={() => router.push('/products')} /> },
           ]} />
@@ -258,6 +261,7 @@ function MoreGroup({ hi, en, items }: { hi: string; en: string; items: { show: b
 }
 
 const styles = StyleSheet.create({
+  quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 },
   flex: { flex: 1, minWidth: 0 },
   section: { marginTop: 24 },
   cardGap: { marginTop: 12 },
@@ -276,3 +280,34 @@ const styles = StyleSheet.create({
   envLive: { backgroundColor: colors.primary, borderColor: colors.primary },
   envTest: { backgroundColor: colors.warning, borderColor: colors.warning },
 });
+
+/** Names for pages that can show in "Recently used" / "Most used". */
+const PAGE_NAMES: Record<string, string> = {
+  '/sales': 'बिक्री · Sales', '/orders': 'ऑर्डर · Orders', '/stock': 'स्टॉक · Stock', '/bags': 'बैग · Bags', '/materials': 'कच्चा माल · Raw material',
+  '/recipes': 'रेसिपी · Recipes', '/customers': 'ग्राहक · Customers', '/ledger': 'खाता · Ledger', '/statement': 'स्टेटमेंट · Statement', '/cash': 'नकद · Cash',
+  '/accounts': 'खर्च · Expenses', '/billing': 'बिल · Billing', '/prices': 'रेट · Prices', '/machines': 'मशीनें · Machines', '/trials': 'ट्रायल · Trials',
+  '/reports': 'रिपोर्ट · Reports', '/jobs': 'जॉब वर्क · Job work', '/activity': 'गतिविधि · Activity', '/drivers': 'ड्राइवर · Drivers', '/products': 'उत्पाद · Products', '/salesmap': 'नक्शा · Sales map',
+};
+
+function QuickPages({ uid }: { uid?: string }) {
+  const router = useRouter();
+  const { recent, most } = usePageUsage(uid);
+  const r = recent.filter((p) => PAGE_NAMES[p]).slice(0, 4);
+  const m = most.filter((p) => PAGE_NAMES[p] && !r.includes(p)).slice(0, 4);
+  if (!r.length && !m.length) return null;
+  const row = (list: string[]) => (
+    <View style={styles.quick}>
+      {list.map((p) => (
+        <Chip key={p} tone="neutral" label={PAGE_NAMES[p]} onPress={() => router.push(p as never)} />
+      ))}
+    </View>
+  );
+  return (
+    <Card style={styles.cardGap}>
+      {r.length ? <Text style={type.small}>हाल में · Recently used</Text> : null}
+      {r.length ? row(r) : null}
+      {m.length ? <Text style={[type.small, r.length ? styles.gapLg : null]}>सबसे ज़्यादा · Most used</Text> : null}
+      {m.length ? row(m) : null}
+    </Card>
+  );
+}

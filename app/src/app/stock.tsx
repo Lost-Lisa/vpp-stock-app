@@ -275,6 +275,8 @@ export default function Stock() {
 }
 
 function StockScreen() {
+  const bi = useBi();
+  const sheets = useSheets();
   const waiting = usePendingProduction();
   const { data } = useStore();
   void data.catalog; // re-render when the product list changes
@@ -314,6 +316,7 @@ function StockScreen() {
           <Chip key={group.id} label={`${group.nameHi} · ${group.nameEn}`} tone={filter === group.id ? 'ok' : 'neutral'} selected={filter === group.id} onPress={() => setFilter(group.id)} />
         ))}
         <Chip label="कम स्टॉक · Low" tone={filter === 'low' ? 'ok' : 'neutral'} selected={filter === 'low'} onPress={() => setFilter('low')} />
+        {!VIVID ? <Chip label="गिनती करें · Stock check" tone="neutral" onPress={() => sheets.open({ kind: 'stockcount' })} /> : null}
       </ScrollView>
       {shown.length === 0 ? (
         <Card style={styles.cardGap}>
@@ -323,7 +326,7 @@ function StockScreen() {
         shown.map((g, i) => <GroupCard key={g.group.id} group={g.group} products={g.products} delay={60 * i} onlyLow={filter === 'low'} waiting={waiting} />)
       )}
       <Text style={[type.small, styles.footnote]}>
-        स्टॉक = उत्पादन + जोड़ा − बिक्री − रिजेक्ट · रंग चुनें, फिर स्टॉक जोड़ें या रिजेक्ट करें
+        {bi('स्टॉक = उत्पादन + जोड़ा − बिक्री − रिजेक्ट · रंग चुनें, फिर स्टॉक जोड़ें या रिजेक्ट करें', 'Stock = production + added − sales − rejected · pick a colour, then add stock or reject')}
       </Text>
     </Screen>
   );

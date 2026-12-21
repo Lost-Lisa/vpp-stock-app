@@ -29,7 +29,7 @@ export function commitmentsOf(orders: Order[], sales: Sale[], skipOrder?: string
     if (o.id === skipOrder) continue;
     o.lines.forEach((l, n) => {
       if (o.bookedLines?.includes(n)) return; // already a sale (counted above)
-      out.push({ key: `o:${o.id}:${n}`, kind: 'order', label: o.customer, productId: l.productId, qty: l.qty, due: o.dueDate, at: o.at, reserved: take(`order:${o.id}`, l.productId, l.qty) });
+      out.push({ key: `o:${o.id}:${n}`, kind: 'order', label: o.customer, productId: l.productId, qty: l.qty, due: o.dueDate, at: o.at, priority: o.priority, reserved: take(`order:${o.id}`, l.productId, l.qty) });
     });
   }
   return out;
@@ -61,12 +61,16 @@ export interface HomeTargets {
   toMake: number;
   late: number;
   next?: { customer: string; due?: string; status: Health; etd?: string };
+  /** planner's first 3 orders: urgent first, then by due date */
+  top: { id: string; customer: string; due?: string; status: Health; etd?: string; urgent: boolean }[];
   groups: GroupTarget[];
   /** pieces in stock that are not in any bag, biggest first */
   loose: { productId: ProductId; qty: number }[];
   looseTotal: number;
   bagsInUse: number;
 }
+
+const rank = (o: { priority?: string }) => (o.priority === 'urgent' ? 0 : o.priority === 'low' ? 2 : 1);
 
 export function useHomeTargets(): HomeTargets | undefined {
   const { can } = useAuth();
@@ -100,7 +104,7 @@ export function useHomeTargets(): HomeTargets | undefined {
     // orders by due date: the next one and how many will be late
     const byOrder = orders
       .slice()
-      .sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.at.localeCompare(b.at))
+      .sort((a, b) => rank(a) - rank(b) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.at.localeCompare(b.at))
       .map((o) => ({ o, h: health(p.lines.filter((l: LinePlan) => l.key.startsWith(`o:${o.id}:`))) }));
     const first = byOrder[0];
     const bagged = baggedBy(bags);
@@ -114,6 +118,7 @@ export function useHomeTargets(): HomeTargets | undefined {
       openOrders: orders.length,
       toMake: p.lines.reduce((s, l) => s + l.toProduce, 0),
       late: byOrder.filter((x) => x.h.status === 'late').length,
+      top: byOrder.slice(0, 3).map(({ o, h }) => ({ id: o.id, customer: o.customer, due: o.dueDate, status: h.status, etd: h.etd, urgent: o.priority === 'urgent' })),
       next: first ? { customer: first.o.customer, due: first.o.dueDate, status: first.h.status, etd: first.h.etd } : undefined,
       groups,
       loose,

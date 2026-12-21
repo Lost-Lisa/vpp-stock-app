@@ -13,7 +13,7 @@ import { Button, ErrorNote } from '../ui';
 import { colors, type } from '../../theme/tokens';
 import { useAuth } from '../../store/auth';
 
-export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onDone: () => void }) {
+export function PurchaseSheet({ materialId, qty: qtyIn, onDone }: { materialId?: string; qty?: number; onDone: () => void }) {
   const bi = useBi();
   const { materials } = useMaterials();
   const { recent } = usePurchases(true);
@@ -24,7 +24,7 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
   const m = materials.find((x) => x.id === mid) ?? materials[0];
   const [size, setSize] = useState('');
   const [unit, setUnit] = useState<MatUnit>(m.unit);
-  const [qty, setQty] = useState('');
+  const [qty, setQty] = useState(qtyIn ? String(Math.ceil(qtyIn)) : '');
   const [rate, setRate] = useState('');
   const [supplier, setSupplier] = useState('');
   const [supplierPhone, setSupplierPhone] = useState('');
@@ -47,6 +47,18 @@ export function PurchaseSheet({ materialId, onDone }: { materialId?: string; onD
     setRate(last ? String(last.rate) : '');
     if (last && !supplier) setSupplier(last.supplier);
   };
+
+  // refill from a low-stock notification: last supplier and rate for that material, once purchases load
+  const [filled, setFilled] = useState(false);
+  if (!filled && materialId && recent) {
+    setFilled(true);
+    const last = recent.find((p) => p.materialId === materialId);
+    if (last) {
+      setRate(String(last.rate));
+      setSupplier(last.supplier);
+      if (last.supplierPhone) setSupplierPhone(last.supplierPhone);
+    }
+  }
 
   const suppliers = useMemo(() => {
     const seen = new Map<string, string>();

@@ -8,8 +8,10 @@ import { colors, radius, type } from '../theme/tokens';
 import { SelectField } from './Fields';
 import { Text } from './Text';
 import { Label } from './ui';
+import { useBi } from '../lib/lang';
 
 export function ProductPicker({ value, onChange, stock, extra }: { value: ProductId; onChange: (id: ProductId) => void; stock: (id: ProductId) => number; extra?: (id: ProductId) => string }) {
+  const bi = useBi();
   // one option per group × batch: "Mug 1L Virgin", "Mug 1L Medium" … then its colours
   const lines = visibleGroups().flatMap(({ group: g, products }) =>
     g.batches
@@ -32,7 +34,7 @@ export function ProductPicker({ value, onChange, stock, extra }: { value: Produc
         options={lines.map((x) => ({
           value: x.key,
           label: `${lineName(x.g, x.b, true)} · ${lineName(x.g, x.b)}`,
-          sub: `स्टॉक ${groupIN(x.products.reduce((s, p) => s + stock(p.id), 0))} · ${x.products.length} रंग${x.b.materialType ? ` · ${x.b.materialType}` : ''}`,
+          sub: `${bi('स्टॉक', 'Stock')} ${groupIN(x.products.reduce((s, p) => s + stock(p.id), 0))} · ${bi(`${x.products.length} रंग`, `${x.products.length} colours`)}${x.b.materialType ? ` · ${x.b.materialType}` : ''}`,
         }))}
       />
       <Label>{'रंग · Colour'}</Label>

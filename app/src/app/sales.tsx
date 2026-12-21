@@ -18,7 +18,7 @@ import { backend } from '../lib/backend';
 import { openProof } from '../lib/proof';
 import { SERVER_TIME } from '../lib/backend/types';
 import { useBi } from '../lib/lang';
-import { baggedBy, useBags, bagTagNo } from '../store/bags';
+import { baggedBy, useBags, bagTagNo, useLockRepair } from '../store/bags';
 import { billMath, gstinValid, SaleType, STATES, stateName, stateOfGstin, useBillActions, useBilling } from '../store/billing';
 import { Order } from '../store/orders';
 import { PAY_MODES, PRODUCTS, VEHICLES, productById, productTitle, vehicleLabel } from '../store/catalog';
@@ -38,6 +38,8 @@ import { deliveredOf, useNow, useStore } from '../store/store';
 import { Customer, PayMode, ProductId, Sale, SaleStatus, Vehicle } from '../store/types';
 import { VIVID } from '../theme/design';
 import { colors, radius, type } from '../theme/tokens';
+import { usePendingProduction } from '../store/approvals';
+import { CustomerPicker } from '../components/CustomerPicker';
 
 /** One group per customer; open work first, then delivered, finished last. */
 function clubbed(list: Sale[]): Sale[][] {
@@ -140,46 +142,6 @@ function Stat({ label, value, color }: { label: string; value: string; color?: s
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} style={[type.midNum, styles.statValue, styles.statSmall, color ? { color } : null]}>
         {value}
       </Text>
-    </View>
-  );
-}
-
-/** Customer name with live suggestions (top 10 matches, searched on the server). */
-function CustomerPicker({ value, onPick, error }: { value: string; onPick: (c: { name: string; phone?: string; address?: string }) => void; error?: string }) {
-  const { findCustomers } = useStore();
-  const [hits, setHits] = useState<Customer[]>([]);
-  const [focus, setFocus] = useState(false);
-  useEffect(() => {
-    if (!focus) return;
-    const t = setTimeout(() => {
-      findCustomers(value).then(setHits).catch(() => setHits([]));
-    }, 250);
-    return () => clearTimeout(t);
-  }, [value, focus, findCustomers]);
-  const exact = hits.some((h) => h.name.toLowerCase() === value.trim().toLowerCase());
-  return (
-    <View>
-      <View onFocus={() => setFocus(true)}>
-        <TextField label="ग्राहक का नाम · Customer name" value={value} onChangeText={(t) => onPick({ name: t })} error={error} placeholder="नाम या नंबर · name or number" />
-      </View>
-      {focus && hits.length && !exact ? (
-        <View style={styles.suggest}>
-          {hits.map((h) => (
-            <Pressable
-              key={h.id}
-              onPress={() => {
-                onPick({ name: h.name, phone: h.phone, address: h.address });
-                setFocus(false);
-              }}
-              style={({ pressed }) => [styles.suggestRow, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={type.bodySemi} numberOfLines={1}>{h.name}</Text>
-              <Text style={type.small} numberOfLines={1}>{[h.phone, h.address].filter(Boolean).join(' · ') || ' '}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -384,6 +346,8 @@ function BillForm() {
   const canPrice = can('setPrices');
   const { settings } = useBilling();
   const { bags } = useBags();
+  useLockRepair(bags);
+  const waiting = usePendingProduction();
   const { createBill } = useBillActions();
   const submit = useSubmit();
   const [kind, setKind] = useState<SaleType>('b2b');
@@ -399,6 +363,7 @@ function BillForm() {
   const [openLine, setOpenLine] = useState<string | null>(null);
   const [payMode, setPayMode] = useState<PayMode>('cash');
   const [payRef, setPayRef] = useState('');
+  const [paySlip, setPaySlip] = useState<{ amount?: number; ref?: string; payer?: string } | undefined>(undefined);
   const [payProof, setPayProof] = useState<string | null>(null);
   const { nameOf } = useAreas();
   const saleOk = can('approve') || can('apSales');
@@ -410,6 +375,7 @@ function BillForm() {
   const [driverId, setDriverId] = useState('');
   const [gstRate, setGstRate] = useState<string | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
+  const [orderNote, setOrderNote] = useState('');
 
   // "Make bill" on an order: fill everything from it; its reserved bags are suggested first
   useEffect(() => {
@@ -417,7 +383,19 @@ function BillForm() {
     let alive = true;
     backend.getDoc('orders', params.order).then(async (d) => {
       const o = d as unknown as Order | null;
-      if (!alive || !o || o.status !== 'open' || o.approval === 'pending') return;
+      if (!alive) return;
+      // say why an order cannot be billed instead of showing an empty form
+      const why = !o
+        ? bi('ऑर्डर नहीं मिला', 'Order not found')
+        : o.status === 'confirmed'
+          ? bi('इस ऑर्डर का बिल बन चुका है', 'This order is already billed')
+          : o.status === 'cancelled'
+            ? bi('यह ऑर्डर रद्द है', 'This order is cancelled')
+            : o.approval === 'pending'
+              ? bi('⏳ ऑर्डर मंज़ूरी के लिए है · मंज़ूरी के बाद बिल', '⏳ The order is waiting for approval · bill after approval')
+              : '';
+      setOrderNote(why);
+      if (!o || why) return;
       setOrder(o);
       setCustomer(o.customer);
       setPhone(o.phone ?? '');
@@ -432,12 +410,13 @@ function BillForm() {
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.order]);
 
   if (!settings || !bags) return <SkeletonCard lines={6} style={styles.cardGap} />;
   const list = bags;
   const bagged = baggedBy(list);
-  const looseOf = (pid: ProductId) => Math.max(0, stockOf(data, pid) - (bagged[pid] ?? 0));
+  const looseOf = (pid: ProductId) => Math.max(0, stockOf(data, pid) - (bagged[pid] ?? 0) - (waiting[pid] ?? 0));
   const rateOf = (l: BillLine) => (l.rate !== null && (canPrice || order) ? parseAmount(l.rate) : data.prices.prices[l.productId] ?? productById(l.productId).defaultRate);
   const gstOk = !gstin || gstinValid(gstin.trim().toUpperCase());
   const buyerState = stateOfGstin(gstin.trim().toUpperCase()) ?? stateCode ?? settings.stateCode;
@@ -467,6 +446,7 @@ function BillForm() {
           payMode,
           payRef: payRef.trim() || undefined,
           payProof: payMode !== 'cash' ? payProof ?? undefined : undefined,
+          paySlip: payMode !== 'cash' && payProof ? paySlip : undefined,
           vehicle,
           trips: Math.max(1, Math.round(parseAmount(trips)) || 1),
           driverId: driverId || undefined,
@@ -491,6 +471,7 @@ function BillForm() {
 
   return (
     <Card style={styles.formCard}>
+      {orderNote ? <Text style={[type.bodySemi, { color: colors.warning, marginBottom: 8 }]}>{orderNote}</Text> : null}
       <View style={styles.sectionRow}>
         <Pair hi={step === 'cart' ? 'कार्ट' : 'चेकआउट'} en={step === 'cart' ? 'Cart' : 'Checkout'} />
         {order ? <Chip tone="ok" label={bi(`ऑर्डर ${order.no}`, `Order ${order.no}`)} /> : null}
@@ -679,7 +660,7 @@ function BillForm() {
                 </View>
                 {payMode !== 'cash' ? (
                   <>
-                    <ProofPicker value={payProof} onChange={setPayProof} required onRead={(f) => { if (f.ref) setPayRef(f.ref); if (f.amount && !receivedN) setReceived(String(f.amount)); }} />
+                    <ProofPicker value={payProof} onChange={setPayProof} required onRead={(f) => { setPaySlip({ amount: f.amount, ref: f.ref, payer: f.payer }); if (f.ref) setPayRef((r) => r.trim() || f.ref || ""); if (f.amount && !receivedN) setReceived(String(f.amount)); }} />
                     <TextField label="UTR / रेफ़रेंस · UTR / ref" value={payRef} onChangeText={setPayRef} maxLength={40} />
                   </>
                 ) : (

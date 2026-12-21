@@ -110,7 +110,7 @@ function PayForm({ supplier, suggest, onDone, add }: { supplier: string; suggest
         label={bi('रसीद / स्क्रीनशॉट (बाद में भी जोड़ सकते हैं)', 'Slip / screenshot (can be added later: shows "proof pending")')}
         onRead={(f) => {
           if (f.amount) setAmount(String(f.amount));
-          if (f.ref) setRef(f.ref);
+          if (f.ref) setRef((r) => r.trim() || f.ref || "");
           if (f.paidOn) setPaidOn(f.paidOn);
           if (f.bank) setBank(f.bank);
         }}

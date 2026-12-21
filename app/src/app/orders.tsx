@@ -16,12 +16,12 @@ import { BagChoice, BagPicker } from '../components/BagPicker';
 import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
-import { Bag, bagId, baggedBy, isContainer, lockedBy, useBagActions, useBags } from '../store/bags';
+import { Bag, bagId, baggedBy, isContainer, lockedBy, releaseOps, useBagActions, useBags, useLockRepair } from '../store/bags';
 import { colourById, groupOf, productById, productGroupById, visibleGroups, productTitle } from '../store/catalog';
 import { useMaterialRates, useMaterials, qtyText, UNIT_TEXT } from '../store/materials';
 import { useSeePrices } from '../store/money';
 import { OrderDiff } from '../components/OrderDiff';
-import { materialLabel, materialNeed, Order, OrderLine, orderTotal, pieceCost, useCapacity, useOpenOrders, useOpenSales, useOrderActions, useWorkWeek } from '../store/orders';
+import { materialLabel, materialNeed, Order, OrderLine, orderTotal, useCancelledOrders, pieceCost, useCapacity, useOpenOrders, useOpenSales, useOrderActions, useWorkWeek } from '../store/orders';
 import { addWorkDays, Commitment, dayStr, health, Health, LinePlan, parseDay, plan, Plan } from '../store/planner';
 import { useRecipes } from '../store/recipes';
 import { capMap, commitmentsOf, todayTarget } from '../store/targets';
@@ -29,8 +29,9 @@ import { computeTotal, stockOf, todayFlow } from '../store/selectors';
 import { useNow, useStore } from '../store/store';
 import { Customer } from '../store/types';
 import { colors, radius, type } from '../theme/tokens';
+import { CustomerPicker } from '../components/CustomerPicker';
 
-type Tab = 'check' | 'open' | 'targets';
+type Tab = 'check' | 'open' | 'targets' | 'cancelled';
 const DAY_NAMES = [
   { hi: 'रवि', en: 'Sun' },
   { hi: 'सोम', en: 'Mon' },
@@ -60,6 +61,7 @@ function usePlanning() {
   const { materials, stock: matStock } = useMaterials();
   const rates = useMaterialRates(money);
   const { bags } = useBags();
+  useLockRepair(bags);
   const locked = useMemo(() => lockedBy(bags ?? []), [bags]);
   return { bags: bags ?? [], locked, orders, sales, capacity, offDays, saveOffDays, recipes: recipes ?? [], materials, matStock: matStock ?? {}, rates, money, seeSales, ready: !!orders && !!sales && !!capacity && !!bags };
 }
@@ -87,6 +89,7 @@ export default function OrdersScreen() {
         <Chip label={bi('ऑर्डर बुक करें', 'Book order')} tone={tab === 'check' ? 'ok' : 'neutral'} selected={tab === 'check'} onPress={() => setTab('check')} />
         <Chip label={bi(`खुले ऑर्डर${P.orders ? ` (${P.orders.length})` : ''}`, `Open orders${P.orders ? ` (${P.orders.length})` : ''}`)} tone={tab === 'open' ? 'ok' : 'neutral'} selected={tab === 'open'} onPress={() => setTab('open')} />
         <Chip label={bi('उत्पादन लक्ष्य', 'Production targets')} tone={tab === 'targets' ? 'ok' : 'neutral'} selected={tab === 'targets'} onPress={() => setTab('targets')} />
+        <Chip label={bi('रद्द ऑर्डर', 'Cancelled')} tone={tab === 'cancelled' ? 'ok' : 'neutral'} selected={tab === 'cancelled'} onPress={() => setTab('cancelled')} />
       </ScrollView>
       {!P.seeSales ? (
         <Card style={styles.gap}>
@@ -95,13 +98,53 @@ export default function OrdersScreen() {
       ) : !P.ready ? (
         <SkeletonCard lines={5} style={styles.gap} />
       ) : tab === 'check' ? (
-        <CheckTab key={editing?.id ?? 'new'} P={P} editing={editing} onSaved={() => { setEditing(undefined); setTab('open'); }} onCancelEdit={() => setEditing(undefined)} />
+        <CheckTab key={editing ? editing.id || `copy-${editing.at}` : 'new'} P={P} editing={editing} onSaved={() => { setEditing(undefined); setTab('open'); }} onCancelEdit={() => setEditing(undefined)} />
       ) : tab === 'open' ? (
         <OpenTab P={P} onEdit={(o) => { setEditing(o); setTab('check'); }} />
+      ) : tab === 'cancelled' ? (
+        <CancelledTab onCopy={(o) => { setEditing({ ...o, id: '', no: '', approvedSnap: null }); setTab('check'); }} />
       ) : (
         <TargetsTab key={P.offDays.join()} P={P} />
       )}
     </Screen>
+  );
+}
+
+// ───────────────────────────── Cancelled ─────────────────────────────
+
+/** Cancelled orders: who asked, who approved, why, which bags went back. "Book again" copies it into a new order. */
+function CancelledTab({ onCopy }: { onCopy: (o: Order) => void }) {
+  const bi = useBi();
+  const { can } = useAuth();
+  const list = useCancelledOrders(true);
+  const money = useSeePrices();
+  if (!list) return <SkeletonCard lines={4} style={styles.gap} />;
+  if (!list.length)
+    return (
+      <Card style={styles.gap}>
+        <EmptyNote hi="कोई रद्द ऑर्डर नहीं" en="No cancelled orders" />
+      </Card>
+    );
+  return (
+    <>
+      {list.map((o) => {
+        const c = o.cancelInfo;
+        return (
+          <Card key={o.id} style={styles.gap}>
+            <Text style={type.bodySemi}>{`${o.no} · ${o.customer}`}</Text>
+            <Text style={type.small}>{o.lines.map((l) => `${productById(l.productId).nameEn} × ${groupIN(l.qty)}`).join(', ')}{money ? ` · ${rupee(orderTotal(o))}` : ''}</Text>
+            <Text style={type.small}>
+              {c
+                ? bi(`रद्द ${new Date(c.at).toLocaleDateString('en-IN')} · माँगा ${c.askedBy} · मंज़ूर ${c.approvedBy}`, `Cancelled ${new Date(c.at).toLocaleDateString('en-IN')} · asked by ${c.askedBy} · approved by ${c.approvedBy}`)
+                : bi(`रद्द · ${o.statusBy ?? ''}`, `Cancelled · ${o.statusBy ?? ''}`)}
+            </Text>
+            {c?.reason ? <Text style={type.small}>{bi(`कारण: ${c.reason}`, `Reason: ${c.reason}`)}</Text> : null}
+            {c?.bags?.length ? <Text style={type.small}>{bi(`बैग वापस: ${c.bags.join(', ')}`, `Bags back to stock: ${c.bags.join(', ')}`)}</Text> : null}
+            {can('sales') ? <View style={styles.gapS}><Chip label={bi('फिर से बुक करें', 'Book again')} onPress={() => onCopy(o)} /></View> : null}
+          </Card>
+        );
+      })}
+    </>
   );
 }
 
@@ -132,6 +175,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
   const [customer, setCustomer] = useState(editing?.customer ?? '');
   const [phone, setPhone] = useState(editing?.phone ?? '');
   const [due, setDue] = useState(editing?.dueDate ?? '');
+  const [prio, setPrio] = useState<'urgent' | 'normal' | 'low'>(editing?.priority ?? 'normal');
   const [fee, setFee] = useState(editing ? String(editing.deliveryFee || '') : '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [lines, setLines] = useState<DraftLine[]>(() =>
@@ -170,7 +214,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
   const result = useMemo(() => {
     if (!valid.length) return null;
     const others = commitmentsOf(P.orders ?? [], P.sales ?? [], editing?.id, P.locked);
-    const at = editing?.at ?? new Date().toISOString();
+    const at = (editing?.id && editing.at) || new Date().toISOString();
     const draft: Commitment[] = valid.map((l, n) => ({ key: `d:${n}`, kind: 'draft', label: customer || 'New order', productId: l.productId, qty: l.qty, due: dueOk && due ? due : undefined, at }));
     const p = plan({ stock: data.totals.stock, commitments: [...others, ...draft], capacity: capMap(P.capacity), offDays: P.offDays, today: now });
     const mine = p.lines.filter((l) => l.kind === 'draft');
@@ -205,7 +249,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
     if (!valid.length) return setErr(bi('कम से कम एक लाइन में मात्रा लिखें', 'Enter a quantity on at least one line'));
     if (!dueOk) return setErr(bi('तारीख YYYY-MM-DD में लिखें', 'Write the date as YYYY-MM-DD'));
     setErr('');
-    const ok = await submit.run(() => actions.place({ customer, phone, dueDate: due || undefined, lines: valid, deliveryFee: parseAmount(fee), note }, editing?.id));
+    const ok = await submit.run(() => actions.place({ customer, phone, dueDate: due || undefined, priority: prio, lines: valid, deliveryFee: parseAmount(fee), note }, editing?.id));
     if (ok) {
       setPlaced(true);
       onSaved();
@@ -226,7 +270,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
     <>
       {editing ? (
         <Card style={[styles.gap, styles.editNote]}>
-          <Text style={type.bodySemi}>{bi(`ऑर्डर ${editing.no} बदल रहे हैं`, `Editing order ${editing.no}`)}</Text>
+          <Text style={type.bodySemi}>{editing.id ? bi(`ऑर्डर ${editing.no} बदल रहे हैं`, `Editing order ${editing.no}`) : bi('रद्द ऑर्डर से नया ऑर्डर', 'New order copied from a cancelled one')}</Text>
           <Chip tone="neutral" label={bi('रद्द', 'Stop editing')} onPress={onCancelEdit} />
         </Card>
       ) : null}
@@ -284,7 +328,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
       <Card style={styles.gap}>
         <Text style={type.h2}>{bi('ग्राहक और तारीख', 'Customer & date')}</Text>
         <View style={styles.form}>
-          <TextField label="ग्राहक · Customer" value={customer} onChangeText={setCustomer} maxLength={80} />
+          <CustomerPicker value={customer} onPick={(c) => { setCustomer(c.name.slice(0, 80)); if (c.phone) setPhone(c.phone); }} />
           {suggest.length && !suggest.some((c) => c.name === customer) ? (
             <View style={styles.wrap}>
               {suggest.map((c) => (
@@ -299,6 +343,12 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
               <Chip tone={!due ? 'ok' : 'neutral'} label={bi('कोई तारीख नहीं', 'No date')} onPress={() => setDue('')} />
               {dueChips.map((c) => (
                 <Chip key={c.n} tone={due === c.day ? 'ok' : 'neutral'} label={`+${c.n} ${bi('दिन', 'days')} · ${dayLabel(c.day, bi)}`} onPress={() => setDue(c.day)} />
+              ))}
+            </View>
+            <FieldLabel>{bi('ज़रूरत · Priority', 'Priority')}</FieldLabel>
+            <View style={styles.wrap}>
+              {(['urgent', 'normal', 'low'] as const).map((p) => (
+                <Chip key={p} tone={prio === p ? (p === 'urgent' ? 'due' : 'ok') : 'neutral'} selected={prio === p} label={p === 'urgent' ? bi('ज़रूरी', 'Urgent') : p === 'low' ? bi('बाद में', 'Low') : bi('सामान्य', 'Normal')} onPress={() => setPrio(p)} />
               ))}
             </View>
             <TextField label="या तारीख · or date (YYYY-MM-DD)" value={due} onChangeText={setDue} maxLength={10} error={dueOk ? undefined : 'YYYY-MM-DD'} />
@@ -322,7 +372,7 @@ function CheckTab({ P, editing, onSaved, onCancelEdit }: { P: Planning; editing?
       <ErrorNote message={err || submit.error} />
       <View style={styles.actions}>
         {result ? <Button variant="secondary" hi="कोटेशन भेजें" en="Share quote" onPress={shareQuote} style={styles.flex} /> : null}
-        {can('sales') ? <Button hi={editing ? 'बदलाव सेव करें' : 'ऑर्डर बुक करें'} en={editing ? 'Save order' : 'Place order'} onPress={place} disabled={submit.busy || placed} style={styles.flex} /> : null}
+        {can('sales') ? <Button hi={editing?.id ? 'बदलाव सेव करें' : 'ऑर्डर बुक करें'} en={editing?.id ? 'Save order' : 'Place order'} onPress={place} disabled={submit.busy || placed} style={styles.flex} /> : null}
       </View>
       <Text style={[type.small, styles.foot]}>
         {bi(
@@ -543,13 +593,15 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
   const bagActions = useBagActions();
   const submit = useSubmit();
   const [sure, setSure] = useState<string>('');
+  const [whyCancel, setWhyCancel] = useState('');
   const [packing, setPacking] = useState<string>('');
   const p = useMemo(
     () => plan({ stock: data.totals.stock, commitments: commitmentsOf(P.orders ?? [], P.sales ?? [], undefined, P.locked), capacity: capMap(P.capacity), offDays: P.offDays, today: now }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.totals.stock, P.orders, P.sales, P.capacity, P.offDays, P.locked],
   );
-  const orders = (P.orders ?? []).slice().sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.at.localeCompare(b.at));
+  const rank = (o: Order) => (o.priority === 'urgent' ? 0 : o.priority === 'low' ? 2 : 1);
+  const orders = (P.orders ?? []).slice().sort((a, b) => rank(a) - rank(b) || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') || a.at.localeCompare(b.at));
   const booked = p.lines.filter((l) => l.kind === 'sale');
   return (
     <>
@@ -574,7 +626,7 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
               <View style={styles.orderHead}>
                 <View style={styles.flex}>
                   <Text style={type.eyebrow}>{`${o.no} · ${dayLabel(dayStr(new Date(o.at)), bi)}`}</Text>
-                  <Text style={type.h2} numberOfLines={1}>{o.customer}</Text>
+                  <Text style={[type.h2, o.priority === 'urgent' && { color: colors.destructive }]} numberOfLines={1}>{`${o.priority === 'urgent' ? '🔴 ' : o.priority === 'low' ? '▽ ' : ''}${o.customer}`}</Text>
                   <Text style={type.small}>{bi(`चाहिए: ${dayLabel(o.dueDate, bi)} · ETD ${h.status === 'ready' ? 'अभी' : dayLabel(h.etd, bi)}`, `Required: ${dayLabel(o.dueDate, (_h, e) => e)} · ETD ${h.status === 'ready' ? 'now' : dayLabel(h.etd, (_h, e) => e)}`)}</Text>
                 </View>
                 <Chip tone={st.tone} label={bi(st.hi, st.en)} />
@@ -633,6 +685,9 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
                   {bi(`⏳ ${o.cancelRequest.by} ने रद्द करने को कहा · मंज़ूरी बाकी`, `⏳ ${o.cancelRequest.by} asked to cancel · waiting for approval`)}
                 </Text>
               ) : null}
+              {can('sales') && sure === `x:${o.id}` ? (
+                <TextField label={bi('रद्द करने का कारण', 'Why cancel? (needed)')} value={whyCancel} onChangeText={setWhyCancel} maxLength={200} />
+              ) : null}
               {can('sales') ? (
                 <View style={styles.actions}>
                   <Button variant="secondary" hi="बदलें" en="Edit" onPress={() => onEdit(o)} style={styles.flex} />
@@ -647,11 +702,16 @@ function OpenTab({ P, onEdit }: { P: Planning; onEdit: (o: Order) => void }) {
                         sure === `x:${o.id}`
                           ? submit
                               .run(async () => {
-                                if (!(can('approve') || can('apOrders'))) return actions.requestCancel(o);
-                                await bagActions.release({ kind: 'order', id: o.id }, P.bags);
-                                await actions.cancel(o);
+                                if (whyCancel.trim().length < 3) throw new Error('कारण लिखें · Write why it is cancelled');
+                                if (!(can('approve') || can('apOrders'))) return actions.requestCancel(o, whyCancel);
+                                await actions.cancel(o, releaseOps(bagActions.actor(), { kind: 'order', id: o.id }, P.bags, `order cancelled: ${whyCancel.trim()}`), whyCancel);
                               })
-                              .then(() => setSure(''))
+                              .then((ok) => {
+                                if (ok) {
+                                  setSure('');
+                                  setWhyCancel('');
+                                }
+                              })
                           : setSure(`x:${o.id}`)
                       }
                     />

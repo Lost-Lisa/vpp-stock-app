@@ -5,6 +5,7 @@ import { MoodProvider, useMood } from '../store/mood';
 import { FestiveLayer } from '../components/FestiveLayer';
 import { Tabs } from 'expo-router/js-tabs';
 import { usePathname } from 'expo-router';
+import { notePage } from '../lib/usage';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
@@ -71,7 +72,11 @@ const testStyles = StyleSheet.create({
 function MainTabs() {
   const { width } = useWindowDimensions();
   const { skin } = useMood();
-  const { phase } = useAuth();
+  const { phase, info } = useAuth();
+  const here = usePathname();
+  useEffect(() => {
+    if (phase === 'in' && info?.uid) void notePage(info.uid, here);
+  }, [phase, info?.uid, here]);
 
   return (
     <SheetHost>
@@ -92,7 +97,7 @@ function MainTabs() {
         <Tabs.Screen name="trials" options={{ title: 'ट्रायल' }} />
         <Tabs.Screen name="stock" options={{ title: 'स्टॉक' }} />
         <Tabs.Screen name="sales" options={{ title: 'बिक्री' }} />
-        <Tabs.Screen name="approvals" options={{ title: 'मंज़ूरी' }} />
+        <Tabs.Screen name="approvals" options={{ title: 'सूचना' }} />
         <Tabs.Screen name="accounts" options={{ title: 'हिसाब' }} />
         <Tabs.Screen name="reports" options={{ title: 'रिपोर्ट' }} />
         <Tabs.Screen name="more" options={{ title: 'और' }} />
@@ -115,6 +120,7 @@ function MainTabs() {
         <Tabs.Screen name="company" options={{ title: 'कंपनी' }} />
         <Tabs.Screen name="ledger" options={{ title: 'खाता' }} />
         <Tabs.Screen name="cash" options={{ title: 'नकद' }} />
+        <Tabs.Screen name="jobs" options={{ title: 'जॉब वर्क' }} />
       </Tabs>
       {phase === 'in' && !VIVID ? <ApprovalBar /> : null}
     </SheetHost>

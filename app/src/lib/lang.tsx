@@ -163,6 +163,7 @@ const HI_EN: Record<string, string> = {
   'होम': 'Home',
   'ट्रायल': 'Trials',
   'मंज़ूरी': 'Approvals',
+  'सूचना': 'Notifications',
   'दोनों': 'Both',
   'हिं': 'HI',
   'यह डेटाबेस अभी खाली है। आप इसके पहले Admin बनेंगे और बाकी लोगों को मंज़ूरी देंगे।': 'This database is empty. You become the first Admin and approve everyone else.',
@@ -281,7 +282,9 @@ const PHRASE_RE = new RegExp(PHRASES.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g,
 const TOKEN_RE = /[ऀ-ॿ]+/g;
 
 function glossary(s: string): string {
-  const out = s.replace(PHRASE_RE, (m) => HI_EN[m] ?? m);
+  // whole words only: "माल" must not change inside "मालिक" or "साझेदारों"
+  const isDev = (c?: string) => !!c && /[\u0900-\u097F]/.test(c);
+  const out = s.replace(PHRASE_RE, (m, at: number, all: string) => (isDev(all[at - 1]) || isDev(all[at + m.length]) ? m : HI_EN[m] ?? m));
   return out
     .replace(TOKEN_RE, (m) => (m in TOKENS ? TOKENS[m] : m))
     .replace(/\s{2,}/g, ' ')

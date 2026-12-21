@@ -13,6 +13,7 @@ import { ChoiceRow, TextField } from './Fields';
 import { Text } from './Text';
 import { Toggle } from './Toggle';
 import { useSeePrices } from '../store/money';
+import { useStockRules } from '../store/flags';
 
 export function ProductionUse({ productId, qty, onPlan }: { productId: string; qty: number; onPlan: (p: UsePlan | null) => void }) {
   const bi = useBi();
@@ -22,7 +23,10 @@ export function ProductionUse({ productId, qty, onPlan }: { productId: string; q
   const { materials, stock } = useMaterials();
   const rates = useMaterialRates(seeCost);
 
-  const [auto, setAuto] = useState(true);
+  const [autoIn, setAuto] = useState(true);
+  // with Block negative stock on, raw material is always used
+  const { blockNegative } = useStockRules();
+  const auto = blockNegative || autoIn;
   const [rid, setRid] = useState('');
   const recipe = recipes.find((r) => r.id === rid) ?? recipes[0];
   const scaled = useMemo(() => (recipe && qty > 0 ? scale(recipe, qty) : null), [recipe, qty]);
@@ -60,7 +64,7 @@ export function ProductionUse({ productId, qty, onPlan }: { productId: string; q
 
   return (
     <View style={styles.box}>
-      <Toggle label={bi('कच्चा माल अपने आप घटाएँ', 'Auto-use raw material')} on={auto} onChange={setAuto} />
+      {blockNegative ? null : <Toggle label={bi('कच्चा माल अपने आप घटाएँ', 'Auto-use raw material')} on={auto} onChange={setAuto} />}
       {auto ? (
         <>
           {recipes.length > 1 ? <ChoiceRow label="तरीका · Variant" value={recipe?.id ?? ''} onChange={setRid} options={recipes.map((r) => ({ id: r.id, label: r.name }))} /> : null}
@@ -81,7 +85,7 @@ export function ProductionUse({ productId, qty, onPlan }: { productId: string; q
                 );
               })}
               {scaled.lines.some((l) => (stock?.[stockKey(l.materialId, l.size)] ?? 0) < l.qty) ? (
-                <Text style={[type.small, styles.warn]}>{bi('कुछ माल स्टॉक से कम है; स्टॉक माइनस में जाएगा, खरीद दर्ज करें', 'Some material is short; stock will go below zero, record the purchase')}</Text>
+                <Text style={[type.small, styles.warn]}>{blockNegative ? bi('कच्चा माल कम है: पहले खरीद दर्ज करें, तभी सेव होगा', 'Not enough raw material: record the purchase first, then this can be saved') : bi('कुछ माल स्टॉक से कम है; सेव होगा पर फ़्लैग बनेगा, खरीद दर्ज करें', 'Some material is short; it saves but a flag is recorded, record the purchase')}</Text>
               ) : null}
 
               <TextField label="मज़दूर · Labour (people)" value={labourIn ?? String(labour || '')} onChangeText={setLabourIn} keyboardType="number-pad" />

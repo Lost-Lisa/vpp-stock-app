@@ -21,6 +21,7 @@ import { useStore } from '../store/store';
 import { CashDeposit, Payment, Sale } from '../store/types';
 import { SupplierPayment } from '../store/supplierPay';
 import { colors, type } from '../theme/tokens';
+import { usePaymentDecisions } from '../store/paycheck';
 
 type Period = 'month' | 'last' | 'fy' | 'all' | 'custom';
 const PERIODS: { id: Period; hi: string; en: string }[] = [
@@ -54,7 +55,11 @@ function rangeOf(p: Period, from: string, to: string): { from: string; to: strin
 interface Line {
   id: string;
   at: string;
-  kind: 'sale' | 'payment' | 'deposit' | 'supplier';
+  kind: 'sale' | 'payment' | 'deposit' | 'supplier' | 'reversal';
+  /** the payment itself, for reversal */
+  pay?: Payment;
+  /** status shown under the line (waiting for Finance, reversed) */
+  status?: string;
   title: string;
   sub: string;
   /** money in (+), cash moved to bank, or a sale (bill value, not money) */
@@ -71,6 +76,9 @@ export default function StatementScreen() {
   const bi = useBi();
   const router = useRouter();
   const { can } = useAuth();
+  const submit = useSubmit();
+  const { askReversal } = usePaymentDecisions();
+  const [rev, setRev] = useState<{ id: string; reason: string } | null>(null);
   const allowed = can('payments') || can('seeMoney');
   const [period, setPeriod] = useState<Period>('month');
   const [from, setFrom] = useState(ymd(new Date(new Date().getFullYear(), new Date().getMonth(), 1)));
@@ -116,7 +124,27 @@ export default function StatementScreen() {
         bank: p.bank,
         by: p.mode === 'cash' ? p.receivedByName ?? p.byName : p.byName,
         proofId: p.proofId,
+        pay: p,
+        status: p.reversed
+          ? `Reversed ${p.reversedAt ? localStamp(p.reversedAt) : ''} by ${p.reversedBy ?? ''}`
+          : p.approval === 'pending'
+            ? `⏳ Waiting for Finance: ${p.reversalRequest ? `reversal asked by ${p.reversalRequest.by} (${p.reversalRequest.reason})` : (p.issues ?? []).join('; ')}`
+            : undefined,
       })),
+      // a reversed payment shows twice: the money in, and the money taken back
+      ...data.pays
+        .filter((p) => p.reversed)
+        .map((p) => ({
+          id: `${p.id}-r`,
+          at: p.reversedAt ?? p.at,
+          kind: 'reversal' as const,
+          title: `Reversal · ${p.customer}`,
+          sub: [p.reversalReason, p.ref && `UTR ${p.ref}`, p.reversedBy && `by ${p.reversedBy}`].filter(Boolean).join(' · '),
+          amount: p.amount,
+          mode: PAY_MODES.find((x) => x.id === p.mode)?.en ?? p.mode,
+          ref: p.ref,
+          by: p.reversedBy,
+        })),
       ...data.deps.map((d) => ({
         id: d.id,
         at: d.at,
@@ -161,9 +189,9 @@ export default function StatementScreen() {
 
   const sums = useMemo(() => {
     if (!data) return undefined;
-    const sumMode = (m: string) => data.pays.filter((p) => p.mode === m).reduce((s, p) => s + p.amount, 0);
+    const sumMode = (m: string) => data.pays.filter((p) => p.mode === m && !p.reversed).reduce((s, p) => s + p.amount, 0);
     const hand = new Map<string, number>();
-    for (const p of data.pays) if (p.mode === 'cash') hand.set(p.receivedByName ?? p.byName ?? '—', (hand.get(p.receivedByName ?? p.byName ?? '—') ?? 0) + p.amount);
+    for (const p of data.pays) if (p.mode === 'cash' && !p.reversed) hand.set(p.receivedByName ?? p.byName ?? '—', (hand.get(p.receivedByName ?? p.byName ?? '—') ?? 0) + p.amount);
     for (const d of data.deps) hand.set(d.fromName, (hand.get(d.fromName) ?? 0) - d.amount);
     return {
       sales: data.sales.reduce((s, x) => s + x.total, 0),
@@ -279,12 +307,12 @@ export default function StatementScreen() {
       ) : (
         <Card flush style={styles.gap}>
           {lines.map((l, i) => (
+            <View key={`${l.kind}-${l.id}`} style={i > 0 && styles.lineRule}>
             <Pressable
-              key={`${l.kind}-${l.id}`}
               onPress={() => (l.proofId ? void openProof(l.proofId) : l.invoiceId ? router.push(`/invoice?id=${l.invoiceId}`) : undefined)}
               disabled={!l.proofId && !l.invoiceId}
               accessibilityRole={l.proofId || l.invoiceId ? 'button' : undefined}
-              style={[styles.line, i > 0 && styles.lineRule]}
+              style={styles.line}
             >
               <View style={[styles.dot, { backgroundColor: l.kind === 'payment' ? colors.primary : l.kind === 'deposit' ? colors.warning : l.kind === 'supplier' ? colors.destructive : colors.border }]}>
                 <Icon name={l.kind === 'payment' ? 'arrow-down-left' : l.kind === 'deposit' ? 'currency-inr' : l.kind === 'supplier' ? 'arrow-up-right' : 'receipt'} size={16} color={l.kind === 'sale' ? colors.foreground : '#fff'} />
@@ -292,10 +320,26 @@ export default function StatementScreen() {
               <View style={styles.flex}>
                 <Text style={type.bodySemi} numberOfLines={1}>{l.title}</Text>
                 <Text style={type.small} numberOfLines={2}>{`${localStamp(l.at)}${l.sub ? ` · ${l.sub}` : ''}`}</Text>
+                {l.status ? <Text style={[type.small, { color: colors.warning }]}>{l.status}</Text> : null}
                 {l.proofId ? <Text style={[type.small, { color: colors.primary }]}>{bi('रसीद देखने के लिए दबाएँ', 'Tap to see the proof')}</Text> : l.invoiceId ? <Text style={[type.small, { color: colors.primary }]}>{bi('बिल देखें', 'Tap to see the bill')}</Text> : null}
               </View>
-              <Text style={[type.num, l.kind === 'sale' && { color: colors.mutedForeground }]}>{`${l.kind === 'payment' ? '+' : l.kind === 'supplier' ? '−' : ''}${rupee(l.amount)}`}</Text>
+              <Text style={[type.num, l.kind === 'sale' && { color: colors.mutedForeground }, (l.kind === 'reversal' || l.pay?.reversed) && { color: colors.destructive }]}>{`${l.kind === 'payment' ? '+' : l.kind === 'supplier' || l.kind === 'reversal' ? '−' : ''}${rupee(l.amount)}`}</Text>
             </Pressable>
+            {/* outside the row's button: a button can't sit inside a button, and typing must not open the proof */}
+            <View style={styles.revOuter}>
+            {l.pay && !l.pay.reversed && l.pay.approval !== 'pending' && (can('payments') || can('sales')) ? (
+                  rev?.id === l.pay.id ? (
+                    <View style={styles.revRow}>
+                      <TextField label={bi('वापसी का कारण', 'Why reverse (bounced, failed, wrong entry)')} value={rev.reason} onChangeText={(v) => setRev({ id: rev.id, reason: v })} maxLength={200} />
+                      <Chip tone="due" label={bi('Finance को भेजें', 'Send to Finance')} onPress={() => rev.reason.trim().length >= 3 && void submit.run(async () => { await askReversal(l.pay!, rev.reason); setRev(null); setTick((t) => t + 1); })} />
+                      <Chip label={bi('रहने दें', 'Cancel')} onPress={() => setRev(null)} />
+                    </View>
+                  ) : (
+                    <Chip label={bi('रिवर्स करें', 'Reverse…')} onPress={() => setRev({ id: l.pay!.id, reason: '' })} />
+                  )
+                ) : null}
+            </View>
+            </View>
           ))}
         </Card>
       )}
@@ -332,7 +376,7 @@ export function DepositForm({ onDone }: { onDone: () => void }) {
         label="जमा पर्ची · Deposit slip"
         onRead={(f) => {
           if (f.amount && !parseAmount(amount)) setAmount(String(f.amount));
-          if (f.ref) setRef(f.ref);
+          if (f.ref) setRef((r) => r.trim() || f.ref || "");
           if (f.paidOn) setPaidOn(f.paidOn);
           if (f.bank) setBank(f.bank);
         }}
@@ -363,6 +407,8 @@ function Kpi({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  revRow: { gap: 6, marginTop: 6 },
+  revOuter: { paddingHorizontal: 16, paddingBottom: 4 },
   flex: { flex: 1, minWidth: 0 },
   gap: { marginTop: 12 },
   gapS: { marginTop: 6 },

@@ -24,6 +24,8 @@ export interface Commitment {
   due?: string;
   /** placed at (ISO) */
   at: string;
+  /** urgent orders go first, low last */
+  priority?: 'urgent' | 'normal' | 'low';
   /** pieces already in bags locked (reserved) for this commitment: they serve it first, nobody else */
   reserved?: number;
 }
@@ -90,7 +92,8 @@ export function workDaysUntil(from: Date, to: Date, offDays: number[]): number {
   return n;
 }
 
-const order = (a: Commitment, b: Commitment) => (a.due ?? '9999-99-99').localeCompare(b.due ?? '9999-99-99') || a.at.localeCompare(b.at) || a.key.localeCompare(b.key);
+const RANK = { urgent: 0, normal: 1, low: 2 } as const;
+const order = (a: Commitment, b: Commitment) => RANK[a.priority ?? 'normal'] - RANK[b.priority ?? 'normal'] || (a.due ?? '9999-99-99').localeCompare(b.due ?? '9999-99-99') || a.at.localeCompare(b.at) || a.key.localeCompare(b.key);
 
 export function plan(input: {
   stock: Partial<Record<ProductId, number>>;

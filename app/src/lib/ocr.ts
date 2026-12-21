@@ -32,6 +32,8 @@ export interface SlipFields {
   ref?: string;
   paidOn?: string;
   bank?: string;
+  /** who paid (sender name on the slip), when it can be read */
+  payer?: string;
   text: string;
 }
 
@@ -62,6 +64,9 @@ export function parseSlip(text: string): SlipFields {
     if (tm?.[3]) h = (h % 12) + (tm[3].toLowerCase() === 'pm' ? 12 : 0);
     out.paidOn = `${day.getFullYear()}-${p2(day.getMonth() + 1)}-${p2(day.getDate())}${tm ? ` ${p2(h)}:${tm[2]}` : ''}`;
   }
+  // sender: "From NAME", "Paid by NAME", "Received from NAME", "Sender NAME" (stop at a line end or account / UPI id)
+  const payer = t.match(/(?:^|\n)\s*(?:from|paid\s*by|received\s*from|sender(?:\s*name)?|debited\s*from)\s*[:\-]?\s*([A-Za-z][A-Za-z .]{2,40})/i);
+  if (payer) out.payer = payer[1].replace(/\s+/g, ' ').trim();
   const bank = BANKS.find((b) => new RegExp(`\\b${b}\\b`, 'i').test(t));
   if (bank) out.bank = bank;
   return out;
@@ -71,4 +76,29 @@ export async function readSlip(image: string): Promise<SlipFields> {
   const T = await load();
   const { data } = await T.recognize(image, 'eng');
   return parseSlip(data.text ?? '');
+}
+
+/** Name words that must match (ignores M/s, Mr, firm suffixes and very short words). */
+const words = (n: string) =>
+  n
+    .toLowerCase()
+    .replace(/[^a-z ]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !['mrs', 'shri', 'smt', 'traders', 'trading', 'enterprises', 'and', 'pvt', 'ltd', 'the', 'company'].includes(w));
+
+/** True when the slip's payer name shares a real word with the customer name (or one of its aliases). */
+export function nameMatches(payer: string, names: string[]) {
+  const p = new Set(words(payer));
+  return names.some((n) => words(n).some((w) => p.has(w)));
+}
+
+/** What does not match between the slip and the entry; the caller adds the duplicate-reference check. */
+export function slipIssues(slip: SlipFields | undefined, entry: { amount: number; names: string[]; ref?: string }): string[] {
+  if (!slip) return [];
+  const out: string[] = [];
+  if (!slip.amount && !slip.ref) out.push('Slip could not be read (no amount or reference)');
+  if (slip.amount && Math.abs(slip.amount - entry.amount) >= 1) out.push(`Amount on slip ₹${slip.amount} ≠ entered ₹${entry.amount}`);
+  if (slip.ref && entry.ref && slip.ref.toUpperCase() !== entry.ref.trim().toUpperCase()) out.push(`Reference on slip ${slip.ref} ≠ entered ${entry.ref}`);
+  if (slip.payer && entry.names.length && !nameMatches(slip.payer, entry.names)) out.push(`Payer on slip "${slip.payer}" ≠ customer ${entry.names[0]}`);
+  return out;
 }

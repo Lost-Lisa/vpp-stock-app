@@ -284,7 +284,13 @@ function TargetsPage({ t, open }: { t: HomeTargets; open: (p: 'orders' | 'bags')
                 {t.toMake ? bi(`${groupIN(t.toMake)} पीस बनाने हैं`, `${groupIN(t.toMake)} pcs still to make`) : bi('सब स्टॉक से पूरे', 'All covered by stock')}
                 {t.late ? bi(` · ${t.late} देर`, ` · ${t.late} late`) : ''}
               </Text>
-              {nextText ? <Text style={[type.small, next?.status === 'late' ? styles.warn : styles.muted]} numberOfLines={1}>{nextText}</Text> : null}
+              {t.top.length > 1 || t.top[0]?.urgent
+                ? t.top.map((x, n) => (
+                    <Text key={x.id} style={[type.small, x.urgent ? styles.urgent : x.status === 'late' ? styles.warn : styles.muted]} numberOfLines={1}>
+                      {`${n + 1}. ${x.urgent ? '🔴 ' : ''}${x.customer} · ${x.status === 'ready' || x.status === 'packed' ? bi('तैयार', 'ready') : x.etd ? `ETD ${dayShort(x.etd)}` : x.due ? dayShort(x.due) : ''}`}
+                    </Text>
+                  ))
+                : nextText ? <Text style={[type.small, next?.status === 'late' ? styles.warn : styles.muted]} numberOfLines={1}>{nextText}</Text> : null}
             </View>
           </View>
           {t.groups.slice(0, 2).map((g) => {
@@ -420,6 +426,7 @@ const styles = StyleSheet.create({
   clock: { color: colors.cream, fontVariant: ['tabular-nums'] },
   stats: { flexDirection: 'row', gap: 12, marginTop: 6 },
   warn: { color: colors.lime },
+  urgent: { color: '#ff8a80', fontWeight: '700' },
   devices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   tRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
   tName: { width: 84 },

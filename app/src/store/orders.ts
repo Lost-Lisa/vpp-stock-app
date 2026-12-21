@@ -35,14 +35,20 @@ export interface Order {
   customerId: string;
   phone?: string;
   dueDate?: string;
+  /** urgent first in the production planner; missing = normal */
+  priority?: 'urgent' | 'normal' | 'low';
   lines: OrderLine[];
   deliveryFee: number;
   note?: string;
   status: OrderStatus;
+  statusAt?: string;
+  statusBy?: string;
   /** line indexes already booked as sales (Confirm as sale) */
   bookedLines?: number[];
   /** someone without the approve permission asked to cancel; the order stays open until an approver decides */
   cancelRequest?: { by: string; at: string; reason?: string } | null;
+  /** set when cancelled: who asked, who approved, why, which bags went back to stock */
+  cancelInfo?: { at: string; approvedBy: string; askedBy: string; reason?: string | null; bags: string[] } | null;
   /** missing = approved (orders made before approvals existed) */
   approval?: 'pending' | 'approved' | 'rejected';
   approvedBy?: string;
@@ -112,6 +118,24 @@ const useKey = () => {
 };
 
 /** Open orders (oldest first). */
+/** Cancelled orders, newest first (last 100). */
+export function useCancelledOrders(enabled: boolean) {
+  const bump = useBump();
+  const [list, setList] = useState<Order[] | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    backend
+      .query('orders', [{ field: 'status', op: '==', value: 'cancelled' }], { limit: 100 })
+      .then((d) => alive && setList((d as unknown as Order[]).sort((a, b) => (b.statusAt ?? b.at).localeCompare(a.statusAt ?? a.at))))
+      .catch(() => alive && setList([]));
+    return () => {
+      alive = false;
+    };
+  }, [enabled, bump]);
+  return list;
+}
+
 export function useOpenOrders(enabled: boolean) {
   const key = useKey();
   const [list, setList] = useState<Order[] | undefined>(undefined);
@@ -162,7 +186,7 @@ export function useWorkWeek() {
   }, [key]);
   const save = useCallback(async (days: number[]) => {
     const clean = [...new Set(days)].filter((n) => n >= 0 && n <= 6).sort();
-    await backend.commit([{ kind: 'set', col: 'settings', id: 'production', data: { offDays: clean, updatedAt: SERVER_TIME } }]);
+    await backend.commit([{ kind: 'set', col: 'settings', id: 'production', data: { offDays: clean, updatedAt: SERVER_TIME }, merge: true }]);
     setOffDays(clean);
     bumpMaterials();
   }, []);
@@ -243,6 +267,8 @@ export interface OrderInput {
   customer: string;
   phone?: string;
   dueDate?: string;
+  /** urgent first in the production planner; missing = normal */
+  priority?: 'urgent' | 'normal' | 'low';
   lines: OrderLine[];
   deliveryFee: number;
   note?: string;
@@ -272,12 +298,19 @@ export function useOrderActions() {
         approval: approver ? 'approved' : 'pending',
         ...(i.phone?.trim() ? { phone: i.phone.trim() } : {}),
         ...(i.dueDate ? { dueDate: i.dueDate } : {}),
+        priority: i.priority ?? 'normal',
         ...(i.note?.trim() ? { note: i.note.trim().slice(0, 200) } : {}),
       };
       // an approver's own version is the approved one; someone else's edit keeps the last approved version to compare / restore
       if (approver) data.approvedSnap = snapOf({ customer: name, customerId: data.customerId as string, phone: i.phone?.trim() || null, dueDate: i.dueDate || null, lines: data.lines as OrderLine[], deliveryFee: data.deliveryFee as number, note: i.note?.trim().slice(0, 200) || null });
-      if (id) await backend.commit([{ kind: 'update', col: 'orders', id, data }]);
-      else await backend.commit([{ kind: 'set', col: 'orders', id: `o-${newId()}`, data: { ...stamp(), ...data, no: orderNo(), status: 'open', bookedLines: [] } }]);
+      // the customer gets a record now, so the next order / bill / payment finds them in search
+      const cid = data.customerId as string;
+      const cust: Op[] = [
+        { kind: 'set', col: 'customers', id: cid, data: { name, nameLower: name.toLowerCase(), ...(i.phone?.trim() ? { phone: i.phone.trim() } : {}), lastAt: new Date().toISOString() }, merge: true },
+        ...(['sold', 'paid', 'due'] as const).map((k): Op => ({ kind: 'inc', col: 'customers', id: cid, path: [k], by: 0 })),
+      ];
+      if (id) await backend.commit([...cust, { kind: 'update', col: 'orders', id, data }]);
+      else await backend.commit([...cust, { kind: 'set', col: 'orders', id: `o-${newId()}`, data: { ...stamp(), ...data, no: orderNo(), status: 'open', bookedLines: [] } }]);
       bumpMaterials();
     },
     [stamp, approver],
@@ -288,15 +321,16 @@ export function useOrderActions() {
    * Turning down an edit puts the last approved version back; turning down a new order cancels it (the caller releases its bags).
    */
   const decideOrder = useCallback(
-    async (o: Order, ok: boolean) => {
+    async (o: Order, ok: boolean, release: Op[] = []) => {
       const at = new Date().toISOString();
       const by = member?.name ?? '';
       const data = ok
         ? { approval: 'approved', approvedBy: by, approvedAt: at, approvedSnap: snapOf(o), updatedAt: SERVER_TIME }
         : o.approvedSnap
           ? { ...o.approvedSnap, approval: 'approved', approvedBy: by, approvedAt: at, updatedAt: SERVER_TIME }
-          : { approval: 'rejected', approvedBy: by, approvedAt: at, status: 'cancelled', statusAt: at, statusBy: by, updatedAt: SERVER_TIME };
-      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data }]);
+          : { approval: 'rejected', approvedBy: by, approvedAt: at, status: 'cancelled', statusAt: at, statusBy: by, cancelInfo: { at, approvedBy: by, askedBy: by, reason: 'New order turned down', bags: [] }, updatedAt: SERVER_TIME };
+      // a turned-down new order frees its bags in the same save
+      await backend.commit([...(ok || o.approvedSnap ? [] : release), { kind: 'update', col: 'orders', id: o.id, data }]);
       bumpMaterials();
     },
     [member],
@@ -304,8 +338,13 @@ export function useOrderActions() {
 
   /** approver only: the order is cancelled (its reserved bags are released by the caller) */
   const cancel = useCallback(
-    async (o: Order) => {
-      await backend.commit([{ kind: 'update', col: 'orders', id: o.id, data: { status: 'cancelled', statusAt: new Date().toISOString(), statusBy: member?.name ?? '', updatedAt: SERVER_TIME } }]);
+    /** approver: cancel the order and free its bags in ONE save; who asked, who approved, why and which bags are kept */
+    async (o: Order, release: Op[] = [], reason?: string) => {
+      const at = new Date().toISOString();
+      const by = member?.name ?? '';
+      const bags = release.filter((x) => x.kind === 'update' && x.col === 'bags').map((x) => (x as { id: string }).id);
+      const cancelInfo = { at, approvedBy: by, askedBy: o.cancelRequest?.by ?? by, reason: (reason ?? o.cancelRequest?.reason ?? '').slice(0, 200) || null, bags };
+      await backend.commit([...release, { kind: 'update', col: 'orders', id: o.id, data: { status: 'cancelled', statusAt: at, statusBy: by, cancelRequest: null, cancelInfo, updatedAt: SERVER_TIME } }]);
       bumpMaterials();
     },
     [member],

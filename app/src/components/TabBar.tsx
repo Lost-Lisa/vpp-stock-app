@@ -23,7 +23,7 @@ const TABS: Record<string, { label: string; icon: PhIconName }> = {
   trials: { label: 'ट्रायल', icon: 'factory' },
   stock: { label: 'स्टॉक', icon: 'stack' },
   sales: { label: 'बिक्री', icon: 'shopping-cart' },
-  approvals: { label: 'मंज़ूरी', icon: 'seal-check' },
+  approvals: { label: 'सूचना', icon: 'bell' },
   more: { label: 'और', icon: 'dots-three' },
 };
 
@@ -53,8 +53,8 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
     accounts: !(can('seeMoney') || can('expenses')),
     // Trials sits next to Home only when the firm has it turned on (Company page)
     trials: !(trialsOn && can('trials')),
-    // Approvals: only for users who can approve
-    approvals: !approver,
+    // Notifications: approvals and flags for approvers, low stock for everyone (classic site only)
+    approvals: VIVID,
   };
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 

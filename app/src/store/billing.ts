@@ -15,6 +15,7 @@ import { backend, SERVER_TIME } from '../lib/backend';
 import { AppError, Op } from '../lib/backend/types';
 import { newId } from '../lib/format';
 import { pendingProduction } from './pending';
+import { checkPayment } from './paycheck';
 import { stockAgg, moneyAgg } from './aggregates';
 import { useAuth } from './auth';
 import { Actor, Bag, BagPick, bagChange, isContainer, takeOps } from './bags';
@@ -255,6 +256,8 @@ export interface BillInput {
   payRef?: string;
   /** screenshot of a UPI / bank payment (compressed data URL) */
   payProof?: string;
+  /** what the OCR read off the payment slip */
+  paySlip?: { amount?: number; ref?: string; payer?: string };
   vehicle: Vehicle;
   trips: number;
   driverId?: string;
@@ -324,6 +327,8 @@ export function useBillActions() {
       const driverInfo = driver ? { driverId: driver.id, driver: driver.name, driverPhone: driver.phone } : {};
       const fy = fyOf(new Date(at));
 
+      // UPI / bank slip checked against the entry before the save (mismatch → waits for Finance, flagged)
+      const chk = received > 0 ? await checkPayment({ customer: name, amount: received, mode: i.payMode ?? 'cash', details: { ref: i.payRef, slip: i.paySlip } }) : null;
       const build = (key: number, no: string): Op[] => {
         const invoiceId = `inv-${key}`;
         const ops: Op[] = [];
@@ -472,7 +477,8 @@ export function useBillActions() {
         if (received > 0)
           ops.push(
             ...(i.payProof ? [{ kind: 'set' as const, col: 'paymentProofs', id: `${invoiceId}-p`, data: { data: i.payProof, at: s.at, byUid: s.byUid } }] : []),
-            { kind: 'set', col: 'payments', id: `${invoiceId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: i.payMode ?? 'cash', ref: i.payRef || undefined, proofId: i.payProof ? `${invoiceId}-p` : undefined, receivedBy: (i.payMode ?? 'cash') === 'cash' ? s.byUid : undefined, receivedByName: (i.payMode ?? 'cash') === 'cash' ? s.byName : undefined, saleId: saleIds[0], invoiceId } },
+            { kind: 'set', col: 'payments', id: `${invoiceId}-p`, data: { ...s, customerId: cid, customer: name, amount: received, mode: i.payMode ?? 'cash', ref: i.payRef || undefined, proofId: i.payProof ? `${invoiceId}-p` : undefined, receivedBy: (i.payMode ?? 'cash') === 'cash' ? s.byUid : undefined, receivedByName: (i.payMode ?? 'cash') === 'cash' ? s.byName : undefined, saleId: saleIds[0], invoiceId, ...(chk?.fields ?? {}) } },
+            ...(chk ? chk.ops(s, `${invoiceId}-p`) : []),
             { kind: 'inc', col: 'customers', id: cid, path: ['paid'], by: received },
             { kind: 'inc', col: 'meta', id: 'money', path: ['paid'], by: received },
             ...moneyAgg(at, 'received', received),

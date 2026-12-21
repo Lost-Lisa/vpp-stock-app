@@ -118,9 +118,10 @@ export function Chip({
   onPress?: () => void;
   selected?: boolean;
 }) {
-  const t = chipTone[tone];
+  // a choice chip (selected given) that is not chosen looks neutral, so the chosen one stands out
+  const t = chipTone[selected === false && tone === 'ok' ? 'neutral' : tone];
   const body = (
-    <View style={[styles.chip, { backgroundColor: t.bg }]}>
+    <View style={[styles.chip, { backgroundColor: t.bg, borderWidth: 1.5, borderColor: selected ? t.fg : 'transparent' }]}>
       <Text style={[type.chip, { color: t.fg }]}>{label}</Text>
     </View>
   );

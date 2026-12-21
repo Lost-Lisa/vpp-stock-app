@@ -189,6 +189,16 @@ export interface Payment extends Stamp {
   /** cash: who took the money in hand (they hold it until a cash deposit) */
   receivedBy?: string;
   receivedByName?: string;
+  /** missing = fine; pending = slip mismatch / reversal asked, waits for Finance; rejected = reversed */
+  approval?: 'pending' | 'approved' | 'rejected';
+  /** what did not match on the slip */
+  issues?: string[];
+  slip?: { amount?: number | null; ref?: string | null; payer?: string | null };
+  reversalRequest?: { by: string; at: string; reason: string } | null;
+  reversed?: boolean;
+  reversedBy?: string;
+  reversedAt?: string;
+  reversalReason?: string;
 }
 
 /** Cash someone was holding, paid into the firm's bank account. */
@@ -214,6 +224,8 @@ export interface PaymentDetails {
   proof?: string;
   receivedBy?: string;
   receivedByName?: string;
+  /** what the OCR read off the slip (checked against the entry) */
+  slip?: { amount?: number; ref?: string; payer?: string };
 }
 
 export type ExpenseCategory = 'diesel' | 'electricity' | 'labour' | 'repair' | 'other';
@@ -251,6 +263,9 @@ export interface Customer {
   paid: number;
   due?: number; // sold − paid, kept as a counter so the biggest dues can be queried
   lastAt?: string;
+  gstin?: string;
+  stateCode?: string;
+  billAddress?: string;
 }
 
 export interface PriceList {

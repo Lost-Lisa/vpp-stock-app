@@ -1,14 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { ProofPicker } from '../ProofPicker';
-import { groupIN, parseAmount, rupee } from '../../lib/format';
+import { groupIN, parseAmount } from '../../lib/format';
 import { PAY_MODES } from '../../store/catalog';
-import { customers } from '../../store/selectors';
 import { useStore } from '../../store/store';
 import { useAuth } from '../../store/auth';
 import { PayMode } from '../../store/types';
 import { ChoiceRow, SelectField, TextField } from '../Fields';
 import { useSubmit } from '../../lib/useSubmit';
 import { Button, Chip, ErrorNote } from '../ui';
+import { CustomerPicker } from '../CustomerPicker';
 
 const nowLocal = () => {
   const d = new Date();
@@ -28,7 +28,6 @@ export function PaymentSheet({
   const { data, addPayment } = useStore();
   const { info, member } = useAuth();
   const [receivedBy, setReceivedBy] = useState(info?.uid ?? '');
-  const list = useMemo(() => customers(data), [data]);
   const [customer, setCustomer] = useState(initialCustomer ?? '');
   const [amount, setAmount] = useState(initialAmount ? String(Math.round(initialAmount)) : '');
   const [mode, setMode] = useState<PayMode>('upi');
@@ -37,6 +36,7 @@ export function PaymentSheet({
   const [bank, setBank] = useState('');
   const [note, setNote] = useState('');
   const [proof, setProof] = useState<string | null>(null);
+  const [slip, setSlip] = useState<{ amount?: number; ref?: string; payer?: string } | undefined>(undefined);
   const [more, setMore] = useState(false);
   const submit = useSubmit();
   const [errors, setErrors] = useState<{ customer?: string; amount?: string }>({});
@@ -49,23 +49,18 @@ export function PaymentSheet({
     if (mode !== 'cash' && !proof) next.amount = 'UPI / बैंक भुगतान का स्क्रीनशॉट डालें · Add the payment screenshot (needed for UPI / bank)';
     setErrors(next);
     if (next.customer || next.amount) return;
-    if (await submit.run(() => addPayment({ customer: customer.trim(), amount: value, mode, details: { paidOn, ref, bank, note, proof: mode !== 'cash' ? proof ?? undefined : undefined, receivedBy, receivedByName: data.members.find((m) => m.id === receivedBy)?.name ?? member?.name } }))) onDone();
+    if (await submit.run(() => addPayment({ customer: customer.trim(), amount: value, mode, details: { paidOn, ref, bank, note, slip: mode !== 'cash' && proof ? slip : undefined, proof: mode !== 'cash' ? proof ?? undefined : undefined, receivedBy, receivedByName: data.members.find((m) => m.id === receivedBy)?.name ?? member?.name } }))) onDone();
   };
 
   return (
     <>
-      <SelectField
-        label="ग्राहक · Customer"
+      <CustomerPicker
         value={customer}
-        onChange={(v) => {
-          setCustomer(v);
+        onPick={(c) => {
+          setCustomer(c.name);
           setErrors((e) => ({ ...e, customer: undefined }));
+          if (c.due && !amount) setAmount(String(Math.round(c.due)));
         }}
-        options={list.map((c) => ({
-          value: c.name,
-          label: c.name,
-          sub: c.due > 0 ? `बकाया ${rupee(c.due)}` : undefined,
-        }))}
         error={errors.customer}
       />
       <TextField
@@ -102,8 +97,9 @@ export function PaymentSheet({
           }}
           required
           onRead={(f) => {
+            setSlip({ amount: f.amount, ref: f.ref, payer: f.payer });
             if (f.amount && !parseAmount(amount)) setAmount(String(f.amount));
-            if (f.ref) setRef(f.ref);
+            if (f.ref) setRef((r) => r.trim() || f.ref || "");
             if (f.paidOn) setPaidOn(f.paidOn);
             if (f.bank) setBank(f.bank);
           }}

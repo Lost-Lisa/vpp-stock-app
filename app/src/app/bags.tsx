@@ -25,13 +25,14 @@ import { groupIN, parseAmount } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { useSubmit } from '../lib/useSubmit';
 import { useAuth } from '../store/auth';
-import { Bag, bagCode, baggedBy, bagId, bagTagNo, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags } from '../store/bags';
+import { Bag, bagCode, baggedBy, bagId, bagTagNo, BagLogKind, historyOp, isContainer, ownerKey, parseBagNo, splitIntoBags, useBagActions, useBagHistory, useBags, useLockRepair } from '../store/bags';
 import { colourById, groupOf, productById, visibleGroups } from '../store/catalog';
 import { useOpenOrders, useOpenSales } from '../store/orders';
 import { stockOf } from '../store/selectors';
 import { deliveredOf, useStore } from '../store/store';
 import { ProductId, RejectReason, Vehicle } from '../store/types';
 import { colors, radius, type } from '../theme/tokens';
+import { usePendingProduction } from '../store/approvals';
 
 const hexOf = (pid: ProductId | null | undefined) => (pid ? colourById(productById(pid).colour)?.hex : undefined) ?? colors.faint;
 /** [50, 50, 50, 30] → "3 × 50 + 30" */
@@ -54,10 +55,14 @@ export default function BagsScreen() {
   const write = can('bags');
   const list = useMemo(() => bags ?? [], [bags]);
   const bagged = useMemo(() => baggedBy(list), [list]);
-  const looseOf = (pid: ProductId) => Math.max(0, stockOf(data, pid) - (bagged[pid] ?? 0));
+  const waiting = usePendingProduction();
+  // production still waiting for approval cannot be packed
+  const looseOf = (pid: ProductId) => Math.max(0, stockOf(data, pid) - (bagged[pid] ?? 0) - (waiting[pid] ?? 0));
   const empties = list.filter((b) => b.status === 'empty');
   const reserved = list.filter((b) => b.status === 'filled' && b.lockedFor);
   const openBag = open !== undefined ? list.find((b) => b.no === open) : undefined;
+  // fix reservations broken before locks were enforced (once per load, by someone allowed to change locks)
+  useLockRepair(bags);
 
   return (
     <Screen header={<ScreenHeader back eyebrow="बैग · Bags" title={bi('बैग और टैग', 'Bags & tags')} subtitle={bi('माल बैग में भरें, टैग छापें, स्कैन करके निकालें', 'Pack into bags, print tags, scan to take out')} />}>
@@ -317,7 +322,7 @@ function Storage({ bags, write, onOpen }: { bags: Bag[]; write: boolean; onOpen:
   const doMove = () =>
     submit.run(async () => {
       const target = to === 'none' ? null : to;
-      await move(bags.filter((b) => picked.includes(b.id)), target, target ? nameOf(target) : '');
+      await move(bags.filter((b) => picked.includes(b.id)), target, target ? nameOf(target) : '', bags);
       setPicked([]);
       setPicking(false);
     });
@@ -587,7 +592,7 @@ function Overview({ bags, looseOf, onOpen, onPrint }: { bags: Bag[]; looseOf: (p
 
 // ───────────── one bag ─────────────
 
-type Action = 'quick' | 'sale' | 'loose' | 'move' | 'reject' | 'topup';
+type Action = 'quick' | 'sale' | 'loose' | 'move' | 'reject' | 'topup' | 'release';
 const LOG_TEXT: Record<BagLogKind, { hi: string; en: string; sign: string }> = {
   pack: { hi: 'भरा', en: 'Packed', sign: '+' },
   topup: { hi: 'और डाला', en: 'Topped up', sign: '+' },
@@ -628,7 +633,7 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
   const sales = useOpenSales(can('sales'))?.filter((x) => x.approval !== 'pending' && x.approval !== 'rejected');
   const p = bag.productId ? productById(bag.productId) : undefined;
   const hex = hexOf(bag.productId);
-  const [act, setAct] = useState<Action>(can('billing') && !bag.lockedFor ? 'quick' : can('deliver') ? 'sale' : 'loose');
+  const [act, setAct] = useState<Action>(bag.lockedFor ? (can('deliver') && !isContainer(bag) ? 'sale' : 'release') : can('billing') ? 'quick' : can('deliver') ? 'sale' : 'loose');
   const [qty, setQty] = useState('');
   const [saleId, setSaleId] = useState('');
   const [vehicle, setVehicle] = useState<Vehicle>('self');
@@ -642,14 +647,22 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
   const sale = forBag.find((s) => s.id === saleId) ?? forBag[0];
   const left = sale ? sale.qty - deliveredOf(sale) : 0;
   const n = Math.round(parseAmount(qty));
-  const actionsList: { id: Action; label: string }[] = [
-    ...(can('billing') && !lock ? [{ id: 'quick' as Action, label: bi('तुरंत बिक्री', 'Quick sale') }] : []),
+  // a reserved bag only goes out on its own sale, or is released by an approver (with a reason)
+  const releaser = can('approve') || can('apOrders') || can('apSales');
+  const actionsList: { id: Action; label: string }[] = lock
+    ? [
+        ...(can('deliver') && !isContainer(bag) ? [{ id: 'sale' as Action, label: bi('बिक्री के लिए', 'For its sale') }] : []),
+        ...(releaser ? [{ id: 'release' as Action, label: bi('रिज़र्व छोड़ें', 'Release reservation') }] : []),
+      ]
+    : [
+    ...(can('billing') ? [{ id: 'quick' as Action, label: bi('तुरंत बिक्री', 'Quick sale') }] : []),
     ...(can('deliver') ? [{ id: 'sale' as Action, label: bi('बिक्री के लिए', 'For a sale') }] : []),
     { id: 'loose', label: bi('खुले में', 'To loose') },
     { id: 'move', label: bi('दूसरे बैग में', 'To another bag') },
     ...(can('production') || can('stockAdd') ? [{ id: 'reject' as Action, label: bi('रिजेक्ट', 'Reject') }] : []),
     { id: 'topup', label: bi('और भरें', 'Top up') },
   ];
+  const [why, setWhy] = useState('');
   const run = (f: () => Promise<unknown>, msg: string) =>
     submit.run(async () => {
       await f();
@@ -718,7 +731,7 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
         </Card>
       ) : null}
 
-      {write && bag.status === 'filled' && !isContainer(bag) ? (
+      {write && bag.status === 'filled' && (!isContainer(bag) || lock) && actionsList.length ? (
         <Card style={styles.gap}>
           <Text style={type.h2}>{bi('पीस निकालें / डालें', 'Take out / put in')}</Text>
           <View style={styles.form}>
@@ -804,12 +817,18 @@ function BagDetail({ bag, bags, loose, write, onClose, onPrint, onOpen }: { bag:
                 <Button variant="danger" hi="रिजेक्ट दर्ज करें" en="Record reject" disabled={submit.busy || !n} onPress={() => run(() => actions.reject(bag, n, reason), bi(`${n} पीस रिजेक्ट`, `${n} pcs rejected`))} />
                 <Text style={type.small}>{bi('स्टॉक से घटेगा, रिजेक्ट में दिखेगा', 'Goes off stock and shows under rejects')}</Text>
               </>
-            ) : (
+            ) : act === 'release' && lock ? (
+              <>
+                <Text style={type.small}>{bi(`${lock.customer} के सभी रखे बैग स्टॉक में वापस जाएँगे`, `All bags reserved for ${lock.customer} go back to free stock`)}</Text>
+                <TextField label="कारण · Reason (required)" value={why} onChangeText={setWhy} maxLength={120} />
+                <Button variant="danger" hi="रिज़र्व छोड़ें" en="Release" disabled={submit.busy || why.trim().length < 3} onPress={() => run(() => actions.release(lock, bags, why.trim()), bi('छोड़ दिया', 'Released'))} />
+              </>
+            ) : !lock ? (
               <>
                 <TextField label="पीस · Loose pieces to add" value={qty} onChangeText={setQty} numeric placeholder={String(loose)} />
                 <Button hi="बैग में डालें" en="Top up" disabled={submit.busy || !n} onPress={() => run(() => actions.topUp(bag, n, loose), bi(`${n} पीस डाले`, `${n} pcs added`))} />
               </>
-            )}
+            ) : null}
             <ErrorNote message={submit.error} />
           </View>
         </Card>

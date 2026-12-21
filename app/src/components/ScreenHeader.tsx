@@ -10,6 +10,7 @@ import { colors, radius, shadowLg, spacing, type } from '../theme/tokens';
 import { Text } from './Text';
 import { useMood } from '../store/mood';
 import { dataAttr } from './WebPolish';
+import { LangSwitch } from './LangSwitch';
 
 interface Props {
   title: string;
@@ -87,7 +88,15 @@ export function ScreenHeader({ title, subtitle, eyebrow, right, back, children, 
           <Text style={[type.hTitle, styles.title]}>{title}</Text>
           {showSub ? <Text style={[type.hSub, styles.sub]}>{subtitle}</Text> : null}
         </View>
-        {right ? <View style={styles.right}>{right}</View> : null}
+        {/* one language switch on every page (classic): the whole app changes at once */}
+        {!VIVID ? (
+          <View style={[styles.right, styles.langCol]}>
+            <LangSwitch compact />
+            {right}
+          </View>
+        ) : right ? (
+          <View style={styles.right}>{right}</View>
+        ) : null}
       </View>
       {children ? (
         <LinearGradient
@@ -120,6 +129,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   flex: { flex: 1, minWidth: 0 },
   right: { paddingTop: 4 },
+  langCol: { alignItems: 'flex-end', gap: 8 },
   band: { backgroundColor: colors.primary, paddingHorizontal: spacing.gutter, paddingBottom: 16 },
   bandHero: { marginTop: 16 },
   backDark: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },

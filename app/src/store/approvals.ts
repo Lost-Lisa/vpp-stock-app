@@ -4,7 +4,8 @@
 // Nothing changes until an approver acts; the lists refresh by themselves every 20 s and when the app is shown again.
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
-import { backend } from '../lib/backend';
+import { backend, SERVER_TIME } from '../lib/backend';
+import { ProdUse, prodUseEditOps } from './recipes';
 import { stockAgg } from './aggregates';
 import { useAuth } from './auth';
 import { Invoice } from './billing';
@@ -13,7 +14,8 @@ import { bumpMaterials, Purchase, useBump } from './materials';
 import { Order } from './orders';
 import { SupplierPayment } from './supplierPay';
 import { Trial, TrialInvoice } from './trials';
-import { Movement } from './types';
+import { Movement, Payment } from './types';
+import { JobOrder } from './jobs';
 
 import { pendingProduction as pendingOf } from './pending';
 
@@ -38,6 +40,8 @@ export interface Pending {
   supplierPays: SupplierPayment[];
   trials: Trial[];
   trialInvoices: TrialInvoice[];
+  jobOrders: JobOrder[];
+  payments: Payment[];
 }
 
 const waiting = (col: string, field = 'approval') => backend.query(col, [{ field, op: '==' as const, value: 'pending' }]).catch(() => []);
@@ -46,7 +50,7 @@ const byAt = <T extends { at: string }>(l: T[]) => l.sort((a, b) => (a.at ?? '')
 export function useApprovals(enabled: boolean) {
   const bump = useBump();
   const ok = useCanApprove();
-  const { member } = useAuth();
+  const { member, info } = useAuth();
   const [tick, setTick] = useState(0);
   const [got, setGot] = useState<Pending | undefined>(undefined);
 
@@ -77,7 +81,9 @@ export function useApprovals(enabled: boolean) {
       ok('apStock') ? waiting('supplierPayments') : none,
       ok('apTrials') ? waiting('trials') : none,
       ok('apTrials') ? waiting('trialInvoices') : none,
-    ]).then(([m, o, inv, c, pu, sp, tr, ti]) => {
+      ok('apAmount') ? waiting('payments') : none,
+      ok('apTrials') ? waiting('jobOrders') : none,
+    ]).then(([m, o, inv, c, pu, sp, tr, ti, pay, jo]) => {
       if (!alive) return;
       const orders = o as unknown as Order[];
       setGot({
@@ -90,6 +96,8 @@ export function useApprovals(enabled: boolean) {
         supplierPays: byAt(sp as unknown as SupplierPayment[]),
         trials: byAt((tr as unknown as Trial[]).filter((x) => x.status !== 'cancelled')),
         trialInvoices: byAt(ti as unknown as TrialInvoice[]),
+        jobOrders: byAt(jo as unknown as JobOrder[]),
+        payments: byAt((pay as unknown as Payment[]).filter((x) => !x.reversed)),
       });
     });
     return () => {
@@ -102,9 +110,14 @@ export function useApprovals(enabled: boolean) {
   /** approve, or turn down: a turned-down entry comes back out of stock and the day's produced total */
   const decideProduction = useCallback(
     async (m: Movement, yes: boolean) => {
+      // turned down: the pieces come off stock and the raw material it used goes back
+      const use = yes ? null : ((await backend.getDoc('prodUse', m.id).catch(() => null)) as unknown as ProdUse | null);
+      const stamp = { at: new Date().toISOString(), byUid: info?.uid ?? '', byName: by, via: { channel: 'app', label: by || 'App' }, createdAt: SERVER_TIME };
+      const back = use && !use.reversed && use.lines?.length ? prodUseEditOps(stamp, { ...use, id: m.id }, [], by, [], (_h, e) => e, true) : [];
       await backend.commit([
         { kind: 'update', col: 'movements', id: m.id, data: mark(yes) },
         ...(yes ? [] : [{ kind: 'inc' as const, col: 'meta', id: 'stock', path: ['stock', m.productId], by: -m.qty }, ...stockAgg(m.at, 'produced', m.productId, -m.qty)]),
+        ...back,
       ]);
       bumpMaterials();
     },

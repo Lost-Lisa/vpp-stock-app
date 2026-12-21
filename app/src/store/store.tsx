@@ -10,6 +10,7 @@ import { DataEnv, setEnv, useEnv } from '../lib/env';
 import { savePhoto } from '../lib/productPhoto';
 import { newId } from '../lib/format';
 import { pendingProduction } from './pending';
+import { checkPayment } from './paycheck';
 import { MoneyBucket, moneyAgg, StockBucket, stockAgg } from './aggregates';
 import { todayKey, useAuth } from './auth';
 import { batchOf, BUILTIN_PRODUCTS, groupOf, productById, resolveGroups, setCatalog } from './catalog';
@@ -637,13 +638,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const pid = newId();
       const d = i.details ?? {};
       const clean = (t?: string, n = 80) => t?.trim().slice(0, n) || undefined;
+      const chk = await checkPayment({ customer: name, amount: i.amount, mode: i.mode, details: d });
       await commit([
+        ...chk.ops(s, pid),
         ...(d.proof ? [{ kind: 'set' as const, col: 'paymentProofs', id: pid, data: { data: d.proof, at: s.at, byUid: s.byUid } }] : []),
         {
           kind: 'set',
           col: 'payments',
           id: pid,
-          data: { ...s, customerId: cid, customer: name, amount: i.amount, mode: i.mode, paidOn: clean(d.paidOn, 20), ref: clean(d.ref, 40), bank: clean(d.bank, 40), note: clean(d.note, 200), proofId: d.proof ? pid : undefined, receivedBy: i.mode === 'cash' ? d.receivedBy || s.byUid : undefined, receivedByName: i.mode === 'cash' ? clean(d.receivedByName, 60) || s.byName : undefined },
+          data: { ...s, customerId: cid, customer: name, amount: i.amount, mode: i.mode, paidOn: clean(d.paidOn, 20), ref: clean(d.ref, 40), bank: clean(d.bank, 40), note: clean(d.note, 200), proofId: d.proof ? pid : undefined, receivedBy: i.mode === 'cash' ? d.receivedBy || s.byUid : undefined, receivedByName: i.mode === 'cash' ? clean(d.receivedByName, 60) || s.byName : undefined, ...chk.fields },
         },
         { kind: 'set', col: 'customers', id: cid, data: { name, nameLower: name.toLowerCase(), lastAt: s.at }, merge: true },
         { kind: 'inc', col: 'customers', id: cid, path: ['paid'], by: i.amount },
@@ -725,7 +728,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const q = raw.trim().toLowerCase();
     const opts: QueryOpts = { limit: 10 };
     if (!q) return asList<Customer>(await backend.query('customers', [], { orderBy: 'lastAt', desc: true, limit: 10 }));
-    const field = /^[\d+]/.test(q) ? 'phone' : 'nameLower';
+    // GSTIN (2 digits + 5 letters …), phone (digits), else the name
+    const gst = /^\d{2}[a-z]{3}/.test(q);
+    const field = gst ? 'gstin' : /^[\d+]/.test(q) ? 'phone' : 'nameLower';
+    const v = gst ? q.toUpperCase() : q;
+    if (gst) return asList<Customer>(await backend.query('customers', [{ field, op: '>=', value: v }, { field, op: '<', value: `${v}\uf8ff` }], { ...opts, orderBy: field }));
     return asList<Customer>(
       await backend.query('customers', [{ field, op: '>=', value: q }, { field, op: '<', value: `${q}` }], { ...opts, orderBy: field }),
     );

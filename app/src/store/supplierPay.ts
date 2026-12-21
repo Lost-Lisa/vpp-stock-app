@@ -6,6 +6,8 @@ import { backend, SERVER_TIME } from '../lib/backend';
 import { newId } from '../lib/format';
 import { useAuth } from './auth';
 import { bumpMaterials, Purchase, useBump } from './materials';
+import { AppError } from '../lib/backend/types';
+import { flagOp } from './flags';
 
 export interface SupplierPayment {
   id: string;
@@ -71,7 +73,25 @@ export function useSupplierPayments(enabled: boolean) {
       const id = newId();
       const at = new Date().toISOString();
       const clean = (t?: string, n = 80) => t?.trim().slice(0, n) || undefined;
+      // the same UTR / reference used before (customer or supplier, any date) waits for Finance with a flag
+      const ref = clean(p.ref, 40);
+      let dup = '';
+      if (ref && p.mode !== 'cash') {
+        const [c, sp] = await Promise.all([
+          backend.query('payments', [{ field: 'ref', op: '==', value: ref }], { limit: 3 }).catch(() => []),
+          backend.query('supplierPayments', [{ field: 'ref', op: '==', value: ref }], { limit: 3 }).catch(() => []),
+        ]);
+        const hit = (c as unknown as { customer: string; amount: number; reversed?: boolean }[]).find((x) => !x.reversed);
+        const hitS = (sp as unknown as { supplier: string; amount: number }[])[0];
+        if (hit || hitS) {
+          dup = hit ? `${hit.customer} ₹${hit.amount}` : `supplier ${hitS.supplier} ₹${hitS.amount}`;
+          const rules = await backend.getDoc('settings', 'production').catch(() => null);
+          if (rules?.blockDupUtr === true) throw new AppError('ref', `यह UTR पहले इस्तेमाल हो चुका (${dup}) · This reference was already used (${dup})`);
+        }
+      }
+      const st = { at, byUid: info?.uid ?? '', byName: member?.name ?? '', via: { channel: 'app', label: member?.name ?? 'App' }, createdAt: SERVER_TIME };
       await backend.commit([
+        ...(dup ? [flagOp(st, 'dupUtr', `${p.supplier.trim()} ₹${p.amount}: reference ${ref} already used (${dup})`, { col: 'supplierPayments', id })] : []),
         ...(p.proof ? [{ kind: 'set' as const, col: 'paymentProofs', id, data: { data: p.proof, at, byUid: info?.uid ?? '' } }] : []),
         {
           kind: 'set',
@@ -88,7 +108,7 @@ export function useSupplierPayments(enabled: boolean) {
             note: clean(p.note, 200),
             proofId: p.proof ? id : undefined,
             proofStatus: p.proof ? 'attached' : 'pending',
-            approval: approver ? 'approved' : 'pending',
+            approval: approver && !dup ? 'approved' : 'pending',
             at,
             byUid: info?.uid ?? '',
             byName: member?.name ?? '',

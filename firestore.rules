@@ -19,6 +19,16 @@ service cloud.firestore {
     function stockWriter() { return can('production') || can('stockAdd') || can('sales') || can('approve') || can('apProduction') || can('apOrders') || can('apSales'); }
     function moneyWriter() { return can('sales') || can('payments') || can('expenses'); }
     function d() { return request.resource.data; }
+    // a reserved (locked) bag keeps its pieces for that customer. Anyone may move it to another place
+    // (not the dustbin) or add to it under the same lock; only sales flows (order → bill, delivery) and
+    // order / sales approvers (release) may take pieces out or change the lock.
+    function lockOf(x) { return x.get('lockedFor', null); }
+    function lockedOk() {
+      return lockOf(resource.data) == null
+        || appr('apOrders') || appr('apSales') || can('sales') || can('deliver')
+        || (lockOf(d()) == lockOf(resource.data) && d().status == resource.data.status
+            && d().qty >= resource.data.qty && d().get('area', '') != 'bin');
+    }
     // approvals: "All approvals" or the kind's own approver permission
     function appr(k) { return can('approve') || can(k); }
     // a new record either waits for approval or is made by an approver of that kind
@@ -60,7 +70,7 @@ service cloud.firestore {
     match /meta/money {
       allow read: if seeSales();
       allow create: if setupRunning() || admin();
-      allow update: if admin() || ((can('sales') || can('payments')) && changed().hasOnly(['sold', 'paid']));
+      allow update: if admin() || ((can('sales') || can('payments') || appr('apAmount')) && changed().hasOnly(['sold', 'paid']));
     }
     match /meta/prices {
       allow read: if active();
@@ -108,19 +118,21 @@ service cloud.firestore {
     }
     match /moneyDays/{id} {
       allow read: if seeSales() || seeExpenses();
-      allow create, update: if (admin() || moneyWriter()) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
+      allow create, update: if (admin() || moneyWriter() || appr('apAmount')) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
       allow delete: if admin();
     }
     match /moneyMonths/{id} {
       allow read: if seeSales() || seeExpenses();
-      allow create, update: if (admin() || moneyWriter()) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
+      allow create, update: if (admin() || moneyWriter() || appr('apAmount')) && d().keys().hasOnly(['day', 'sales', 'received', 'expense', 'fees']);
       allow delete: if admin();
     }
 
     // production calendar: weekdays without production (order planning)
     match /settings/production {
       allow read: if active();
-      allow create, update: if admin() && d().keys().hasOnly(['offDays', 'updatedAt']) && d().offDays is list && d().offDays.size() <= 7;
+      allow create, update: if admin() && d().keys().hasOnly(['offDays', 'blockNegative', 'blockDupUtr', 'updatedAt'])
+        && (!('offDays' in d()) || (d().offDays is list && d().offDays.size() <= 7))
+        && (!('blockNegative' in d()) || d().blockNegative is bool) && (!('blockDupUtr' in d()) || d().blockDupUtr is bool);
       allow delete: if false;
     }
     // machines production is made on (picked on each production entry)
@@ -195,7 +207,7 @@ service cloud.firestore {
     }
     match /meta/materialStock {
       allow read: if active();
-      allow create, update: if d().keys().hasOnly(['stock', 'lastUse']) && (can('materials') || prodTakesStock());
+      allow create, update: if d().keys().hasOnly(['stock', 'lastUse']) && (can('materials') || prodTakesStock() || appr('apProduction'));
     }
     // materials the admin added besides the built-in list
     match /meta/materials {
@@ -231,6 +243,9 @@ service cloud.firestore {
       allow read: if active();
       allow create: if stamped() && posNum(d().qty) && short(d().materialId, 40) && (
           (can('materials') && d().type in ['use', 'opening', 'return'])
+          // a production approver turning production down returns its material
+          || (appr('apProduction') && d().type == 'return' && d().purpose == 'adjust'
+              && getAfter(/databases/$(database)/documents/prodUse/$(d().refId)).data.get('reversed', false) == true)
           // production takes its recipe's material, saved together with the production entry
           || (can('production') && d().type == 'use' && d().purpose == 'production'
               && existsAfter(/databases/$(database)/documents/prodUse/$(d().refId))));
@@ -247,11 +262,24 @@ service cloud.firestore {
     // what one production entry used (id = the production entry). Created with the production;
     // only an admin corrects it (each correction is also its own materialMoves entry).
     match /prodUse/{id} {
-      allow read: if can('materials') || can('seeMoney') || admin();
+      allow read: if can('materials') || can('seeMoney') || admin() || appr('apProduction');
       allow create: if can('production') && stamped() && d().lines is list && d().lines.size() <= 30
         && existsAfter(/databases/$(database)/documents/movements/$(id));
       allow update: if admin() && changed().hasOnly(['lines', 'edits', 'reversed', 'editedAt'])
         && d().lines is list && d().edits is list && d().edits.size() <= 30;
+      // production turned down: its raw material goes back, in the same save as the decision
+      allow update: if appr('apProduction') && changed().hasOnly(['lines', 'edits', 'reversed', 'editedAt'])
+        && d().reversed == true && d().lines.size() == 0 && d().edits is list && d().edits.size() <= 30
+        && getAfter(/databases/$(database)/documents/movements/$(id)).data.get('approval', '') == 'rejected';
+      allow delete: if admin();
+    }
+    // accountability: something happened outside the normal flow (who, what, when); an approver explains it
+    match /flags/{id} {
+      allow read: if admin() || can('approve') || can('apProduction') || can('apOrders') || can('apSales') || can('apAmount') || can('apStock');
+      allow create: if active() && stamped() && short(d().kind, 30) && short(d().text, 300)
+        && d().get('explained', false) == false;
+      allow update: if (admin() || can('approve') || can('apProduction') || can('apOrders') || can('apSales') || can('apAmount') || can('apStock'))
+        && changed().hasOnly(['explained', 'explainedBy', 'explainedAt', 'note', 'updatedAt']) && d().explained == true && short(d().note, 300);
       allow delete: if admin();
     }
     match /drivers/{id} {
@@ -301,7 +329,7 @@ service cloud.firestore {
 
     match /customers/{id} {
       allow read: if seeSales();
-      allow create, update: if (can('sales') || can('payments') || admin())
+      allow create, update: if (can('sales') || can('payments') || admin() || appr('apAmount'))
         && d().keys().hasOnly(['name', 'nameLower', 'phone', 'address', 'sold', 'paid', 'due', 'lastAt', 'gstin', 'stateCode', 'billAddress'])
         && (!('address' in d()) || d().address.size() <= 50)
         && (!('gstin' in d()) || (d().gstin is string && d().gstin.size() == 15))
@@ -336,15 +364,16 @@ service cloud.firestore {
       // only an open order changes; once confirmed or cancelled it is history
       // cancelling needs an approver; others can only ask (cancelRequest)
       allow update: if (can('sales') || appr('apOrders')) && resource.data.status == 'open'
-        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'approvedSnap', 'updatedAt'])
+        && changed().hasOnly(['customer', 'customerId', 'phone', 'dueDate', 'priority', 'lines', 'deliveryFee', 'note', 'status', 'statusAt', 'statusBy', 'bookedLines', 'cancelRequest', 'cancelInfo', 'approval', 'approvedBy', 'approvedAt', 'approvedSnap', 'updatedAt'])
         && d().status in ['open', 'confirmed', 'cancelled'] && orderLines(d().lines) && amount(d().deliveryFee)
         && (d().status != 'cancelled' || appr('apOrders'))
+        && (!changed().hasAny(['cancelInfo']) || (d().status == 'cancelled' && appr('apOrders')))
         && (d().status != 'confirmed' || d().get('approval', 'approved') == 'approved')
         && approvalKept('apOrders')
         // only an order approver sets the approved version
         && (!changed().hasAny(['approvedSnap']) || appr('apOrders'))
         // an approver turning down an edit puts the approved version back, so lines may change then
-        && (can('sales') || decided('apOrders') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'approval', 'approvedBy', 'approvedAt', 'updatedAt']));
+        && (can('sales') || decided('apOrders') || changed().hasOnly(['status', 'statusAt', 'statusBy', 'cancelRequest', 'cancelInfo', 'approval', 'approvedBy', 'approvedAt', 'updatedAt']));
       allow delete: if admin();
     }
     // bags (containers with a printed number): a layer over product stock; the doc id is the number,
@@ -387,7 +416,7 @@ service cloud.firestore {
       allow read: if active();
       allow create: if stockWriter() && id.size() <= 6 && bagOk() && d().status != 'gone';
       allow update: if stockWriter() && resource.data.status != 'gone' && bagOk()
-        && d().no == resource.data.no && d().born == resource.data.born;
+        && d().no == resource.data.no && d().born == resource.data.born && lockedOk();
       allow delete: if admin();
     }
     match /deliveries/{id} {
@@ -399,8 +428,16 @@ service cloud.firestore {
     }
     match /payments/{id} {
       allow read: if seeSales();
-      allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0;
-      allow update: if false;
+      // a payment whose slip does not match (amount, payer, used reference) is saved as waiting for Finance
+      allow create: if (can('payments') || can('sales')) && stamped() && amount(d().amount) && d().amount > 0
+        && d().get('approval', 'pending') == 'pending' && d().get('reversed', false) == false;
+      // anyone taking money may ask for a reversal (bounced, failed, wrong entry): it then waits for Finance
+      allow update: if moneyWriter() && resource.data.get('reversed', false) == false
+        && changed().hasOnly(['reversalRequest', 'approval', 'updatedAt']) && d().approval == 'pending' && short(d().reversalRequest.reason, 200);
+      // Finance approves it, or reverses it (the customer's due goes back up in the same save)
+      allow update: if appr('apAmount') && resource.data.get('approval', '') == 'pending' && resource.data.get('reversed', false) == false
+        && changed().hasOnly(['approval', 'approvedBy', 'approvedAt', 'reversed', 'reversedBy', 'reversedAt', 'reversalReason', 'updatedAt'])
+        && ((d().approval == 'approved' && d().get('reversed', false) == false) || (d().approval == 'rejected' && d().reversed == true));
       allow delete: if admin();
     }
     // photo / screenshot of a payment's bank or UPI slip (compressed JPEG data URL), write-once
@@ -423,7 +460,7 @@ service cloud.firestore {
     // party (customer / vendor) material kept with us for job work and trials: a write-once register
     match /partyMaterial/{id} {
       allow read: if can('materials') || can('trials');
-      allow create: if (can('materials') || can('trials')) && stamped() && posNum(d().qty)
+      allow create: if (can('materials') || can('trials') || (can('production') && d().kind == 'used')) && stamped() && posNum(d().qty)
         && short(d().party, 60) && d().party.size() > 0 && short(d().material, 80) && d().material.size() > 0
         && d().kind in ['in', 'used', 'return', 'scrap'] && short(d().unit, 8);
       allow update: if false;
@@ -469,6 +506,28 @@ service cloud.firestore {
       allow update: if (can('trials') || appr('apTrials')) && d().ratePerHour is number && d().ratePerHour >= 0 && d().plannedHours is number
         && approvalKept('apTrials')
         && (d().status != 'running' || d().get('approval', 'approved') == 'approved');
+      allow delete: if admin();
+    }
+    // job work: vendor's mould and material, our machine and labour (not our stock)
+    match /jobOrders/{id} {
+      allow read: if can('trials') || can('production') || appr('apTrials');
+      allow create: if can('trials') && stamped() && short(d().party, 60) && d().party.size() > 0 && short(d().item, 80)
+        && d().basis in ['pieces', 'hours'] && amount(d().rate) && d().made == 0 && d().hours == 0 && d().sent == 0 && d().billedQty == 0
+        && d().status == 'open' && waitsOr('apTrials');
+      // counters only go up (made by production, sent by challan, billed by a bill); approval by a job approver
+      allow update: if (can('trials') || can('production') || appr('apTrials'))
+        && changed().hasOnly(['made', 'hours', 'sent', 'billedQty', 'status', 'approval', 'approvedBy', 'updatedAt'])
+        && d().made >= resource.data.made && d().hours >= resource.data.hours && d().sent >= resource.data.sent && d().billedQty >= resource.data.billedQty
+        && (!changed().hasAny(['made', 'hours']) || resource.data.get('approval', 'approved') == 'approved')
+        && (!changed().hasAny(['billedQty', 'status']) || can('trials') || appr('apTrials'))
+        && approvalKept('apTrials') && (!changed().hasAny(['approval']) || decided('apTrials'));
+      allow delete: if admin();
+    }
+    match /jobEntries/{id} {
+      allow read: if can('trials') || can('production') || appr('apTrials');
+      allow create: if (can('trials') || can('production')) && stamped() && posInt(d().pcs) && d().kind in ['made', 'challan']
+        && exists(/databases/$(database)/documents/jobOrders/$(d().jobId));
+      allow update: if false;
       allow delete: if admin();
     }
     match /trialInvoices/{id} {

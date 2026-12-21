@@ -4,13 +4,15 @@ import { useRouter } from 'expo-router';
 import { groupIN, rupee } from '../lib/format';
 import { useBi } from '../lib/lang';
 import { AP_KINDS, ApKind, useApprovals, useCanApprove } from '../store/approvals';
-import { useBagActions, useBags } from '../store/bags';
+import { releaseOps, useBagActions, useBags } from '../store/bags';
 import { useBillActions } from '../store/billing';
 import { CASH_PURPOSES } from '../store/cash';
 import { productById } from '../store/catalog';
 import { qtyText } from '../store/materials';
 import { orderChanges, orderPieces, orderTotal, useOrderActions } from '../store/orders';
 import { useSeePrices } from '../store/money';
+import { usePaymentDecisions } from '../store/paycheck';
+import { useJobs } from '../store/jobs';
 import { roundLabel, useTrials } from '../store/trials';
 
 const dt = (iso?: string) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '');
@@ -43,8 +45,10 @@ export function useApprovalItems(enabled = true) {
   const bagActions = useBagActions();
   const { decideBill } = useBillActions();
   const trials = useTrials(allowed && ok('apTrials'));
+  const jobs = useJobs(false);
   const { bags } = useBags();
   const money = useSeePrices();
+  const pay = usePaymentDecisions();
   const p = ap.pending;
   const items: Item[] = !p
     ? []
@@ -73,8 +77,7 @@ export function useApprovalItems(enabled = true) {
           noSure: o.approvedSnap ? bi('पक्का? पुराना ऑर्डर वापस', 'Sure? The approved order comes back') : bi('पक्का? ऑर्डर रद्द होगा', 'Sure? The order is cancelled'),
           yes: () => orders.decideOrder(o, true),
           no: async () => {
-            if (!o.approvedSnap) await bagActions.release({ kind: 'order', id: o.id }, bags ?? []);
-            await orders.decideOrder(o, false);
+            await orders.decideOrder(o, false, releaseOps(bagActions.actor(), { kind: 'order', id: o.id }, bags ?? [], 'new order turned down'));
           },
         })),
         ...p.cancels.map((o): Item => ({
@@ -86,8 +89,7 @@ export function useApprovalItems(enabled = true) {
           yesLabel: bi('रद्द मंज़ूर', 'Approve cancel'),
           noLabel: bi('ऑर्डर चालू रखें', 'Keep order'),
           yes: async () => {
-            await bagActions.release({ kind: 'order', id: o.id }, bags ?? []);
-            await orders.cancel(o);
+            await orders.cancel(o, releaseOps(bagActions.actor(), { kind: 'order', id: o.id }, bags ?? [], 'order cancelled'));
           },
           no: () => orders.keepOrder(o),
         })),
@@ -114,6 +116,21 @@ export function useApprovalItems(enabled = true) {
             no: () => ap.decideCash(u, false),
           };
         }),
+        ...p.payments.map((x): Item => ({
+          key: `y${x.id}`,
+          kind: 'apAmount',
+          title: x.reversalRequest
+            ? bi(`भुगतान वापसी की माँग · ${x.customer} · ${rupee(x.amount)}`, `Reverse payment? · ${x.customer} · ${rupee(x.amount)}`)
+            : bi(`भुगतान जाँच · ${x.customer} · ${rupee(x.amount)}`, `Payment check · ${x.customer} · ${rupee(x.amount)} ${x.mode.toUpperCase()}`),
+          sub: [x.reversalRequest ? `${x.reversalRequest.by}: ${x.reversalRequest.reason}` : (x.issues ?? []).join(' · '), x.ref && `UTR ${x.ref}`, x.byName, dt(x.at)].filter(Boolean).join(' · '),
+          open: () => router.push({ pathname: '/statement', params: { ap: `y${x.id}` } }),
+          proof: x.proofId,
+          yesLabel: bi('सही है, रखें', 'Correct, keep'),
+          noLabel: bi('वापस करें (रिवर्स)', 'Reverse'),
+          noSure: bi('पक्का? ग्राहक का बकाया फिर बढ़ेगा', 'Sure? The customer owes it again'),
+          yes: () => pay.decide(x, true),
+          no: () => pay.decide(x, false),
+        })),
         ...p.purchases.map((x): Item => ({
           key: `p${x.id}`,
           kind: 'apStock',
@@ -150,6 +167,15 @@ export function useApprovalItems(enabled = true) {
           open: () => router.push({ pathname: '/trials', params: { ap: `i${inv.id}` } }),
           yes: () => trials.decideInvoice(inv, true),
           no: () => trials.decideInvoice(inv, false),
+        })),
+        ...(p.jobOrders ?? []).map((j): Item => ({
+          key: `j${j.id}`,
+          kind: 'apTrials',
+          title: bi(`जॉब ऑर्डर · ${j.no} · ${j.party} · ${j.item}`, `Job order · ${j.no} · ${j.party} · ${j.item}`),
+          sub: [`${j.planned} pcs`, money ? `${j.basis === 'pieces' ? `₹${j.rate}/pc` : `₹${j.rate}/h`}` : '', j.byName, dt(j.at)].filter(Boolean).join(' · '),
+          open: () => router.push('/jobs'),
+          yes: () => jobs.decide(j, true),
+          no: () => jobs.decide(j, false),
         })),
       ];
   return { items, mine, allowed, loaded: !!p };

@@ -13,18 +13,45 @@ import { useAuth } from '../store/auth';
 import { useMachines } from '../store/machines';
 import { type } from '../theme/tokens';
 import { useSeePrices } from '../store/money';
+import { useStockRules } from '../store/flags';
+import { Toggle } from '../components/Toggle';
 
 export default function MachinesScreen() {
   const money = useSeePrices();
   const bi = useBi();
   const { isAdmin } = useAuth();
   const { machines, save } = useMachines();
+  const rules = useStockRules();
   const submit = useSubmit();
   const [name, setName] = useState('');
   const [edits, setEdits] = useState<Record<string, { name?: string; tonnage?: string; rate?: string }>>({});
   const setE = (id: string, k: 'name' | 'tonnage' | 'rate', v: string) => setEdits((x) => ({ ...x, [id]: { ...x[id], [k]: v } }));
   return (
     <Screen header={<ScreenHeader back eyebrow="मशीन · Machines" title={bi('मशीनें', 'Machines')} subtitle={bi('उत्पादन और ट्रायल के लिए मशीनें; टन और ट्रायल रेट', 'Machines for production and trials; tonnage and trial rate')} />}>
+      {isAdmin ? (
+        <Card style={styles.gap}>
+          <Toggle
+            label={bi('माइनस स्टॉक रोकें (माल और कच्चा माल)', 'Block negative stock (goods and raw material)')}
+            on={rules.blockNegative}
+            onChange={(v) => void submit.run(() => rules.setBlockNegative(v))}
+          />
+          <Text style={type.small}>
+            {rules.blockNegative
+              ? bi('चालू: कच्चा माल न हो तो उत्पादन नहीं होगा', 'On: production cannot be saved without enough raw material')
+              : bi('बंद: कमी में भी सेव होगा, पर नाम के साथ फ़्लैग बनेगा', 'Off: it saves anyway, but a flag records who did it')}
+          </Text>
+          <Toggle
+            label={bi('एक ही UTR दोबारा न लें', 'Block duplicate UTR / reference')}
+            on={rules.blockDupUtr}
+            onChange={(v) => void submit.run(() => rules.setBlockDupUtr(v))}
+          />
+          <Text style={type.small}>
+            {rules.blockDupUtr
+              ? bi('चालू: पहले इस्तेमाल हुआ UTR सेव नहीं होगा', 'On: a reference already used (any customer or supplier) cannot be saved')
+              : bi('बंद: सेव होगा, पर Finance की मंज़ूरी और फ़्लैग के साथ', 'Off: it saves, waits for Finance and is flagged')}
+          </Text>
+        </Card>
+      ) : null}
       {!machines ? (
         <SkeletonCard lines={3} style={styles.gap} />
       ) : (
